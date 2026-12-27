@@ -122,7 +122,7 @@ function disableDialog() {
 	}).filter(function(x) { return x; });
 	const off = function(how) {
 		return function() {
-			return run(_('Disable'), function() { return ev.callFailover('disable', how); });
+			return run(_('Disable', 'automatic selection'), function() { return ev.callFailover('disable', how); });
 		};
 	};
 	const buttons = [ [ _('Keep the current server'), restore.length ? '' : 'cbi-button-apply', 'ev-auto-keep', off('keep') ] ];

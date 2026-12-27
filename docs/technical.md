@@ -2,14 +2,14 @@
 
 Для разработчиков и опытных пользователей. Установка — в [README](../README.md), страницы и настройки — в [руководстве пользователя](guide.md); здесь — устройство, конфигурация, installer, ручная и офлайн-установка, пакеты, тесты и сборка.
 
-Документ описывает версию **1.3.0**. Исходный код выпущенной версии — тег [`v1.3.0`](https://github.com/quargelk/easy-vless/tree/v1.3.0); в `main` изменения кода ещё не перенесены, поэтому названные здесь файлы 1.3.0 смотрите в теге.
+Документ описывает версию **1.4.0**. Исходный код выпущенной версии — тег [`v1.4.0`](https://github.com/quargelk/easy-vless/tree/v1.4.0).
 
 ## Содержание
 
 - [Устройство](#устройство)
 - [Конфигурация UCI](#конфигурация-uci)
 - [Проверки серверов и очередь операций](#проверки-серверов-и-очередь-операций)
-- [Избранное и Automatic Failover](#избранное-и-automatic-failover)
+- [Избранное и автовыбор сервера](#избранное-и-автовыбор-сервера)
 - [Подписки: результат обновления и стратегия запроса](#подписки-результат-обновления-и-стратегия-запроса)
 - [Мастер настройки](#мастер-настройки)
 - [Маршрутизация и диагностика](#маршрутизация-и-диагностика)
@@ -27,6 +27,7 @@
 - [Пакеты и зависимости](#пакеты-и-зависимости)
 - [Переводы интерфейса](#переводы-интерфейса)
 - [Подготовленные ресурсы](#подготовленные-ресурсы)
+- [Проверки версии 1.4.0](#проверки-версии-140)
 - [Проверки версии 1.3.0](#проверки-версии-130)
 - [Проверки версии 1.2.0](#проверки-версии-120)
 - [Тесты](#тесты)
@@ -43,8 +44,8 @@ Easy VLESS — это shell/Lua-слой PassWall2, сокращённый до 
 | конфигурация sing-box | `/usr/lib/lua/luci/easy_vless/util_sing-box.lua` (пакет `easy-vless-sing-box`) | outbounds VLESS, группы urltest, маршрутизация по правилам, DNS |
 | подписки | `/usr/share/easy_vless/subscribe.lua` | загрузка, разбор форматов, импорт VLESS-узлов, HAPP/HWID |
 | проверки | `/usr/share/easy_vless/test.sh`, `clash_api.lua` | проверка серверов во временном экземпляре sing-box, очередь проверок; результаты групп через Clash API |
-| автопереключение | `/usr/share/easy_vless/failover.lua`, `luci/easy_vless/failover_logic.lua`, `/etc/init.d/easy_vless_failover` | служба procd: проверяет используемый сервер и переключает на избранный |
-| интерфейс | `/www/luci-static/resources/view/easy_vless/*.js`, `easy_vless/common.js` | страницы LuCI (JavaScript) |
+| автовыбор сервера | `/usr/share/easy_vless/failover.lua`, `luci/easy_vless/failover_logic.lua`, `luci/easy_vless/auto.lua`, `/etc/init.d/easy_vless_failover` | служба procd: выбирает сервер цели «Автовыбор» по режиму и расписанию |
+| интерфейс | `/www/luci-static/resources/view/easy_vless/*.js`, `easy_vless/common.js`, `easy_vless/auto.js` | страницы LuCI (JavaScript) |
 | rpcd-плагин | `/usr/libexec/rpcd/luci.easy_vless` | ubus-объект `luci.easy_vless`: status, check, start, stop, import, subscribe, urltest_node, test, groups, group_test, resources, wizard_state, wizard, nodes, failover_status, failover |
 | ресурсы | `/usr/share/easy_vless/resources/` | манифест и списки доменов готовых правил |
 
@@ -63,14 +64,15 @@ Easy VLESS — это shell/Lua-слой PassWall2, сокращённый до 
 | `nodes`, `protocol=trojan` | сервер Trojan: `password` вместо `uuid`, без `flow` и `encryption`; остальные опции (`address`, `port`, `transport`, `tls`, `tls_serverName`, `tls_allowInsecure`, `reality`, …) те же; всегда `type=sing-box` |
 | `nodes`, `protocol=_urltest` | группа URL-теста (`urltest_node` — список серверов, `urltest_url`, `urltest_interval`, `urltest_tolerance`) |
 | `global_test` | адрес проверки серверов: `url_mode` = `google` (по умолчанию), `cloudflare` или `custom`; `url_custom` |
-| `failover` | `enabled` (по умолчанию `0`), `threshold`, `interval`, `reconnect_delay`, `failures`, `cooldown`; `manual_node`, `active_node` — выбранный вручную неизбранный и используемый сервер |
+| `failover` | автовыбор: `enabled` (по умолчанию `0`), `mode` (`failover`, `latency`, `scheduled`, `hybrid`), `source` (`favorites`, `all`, `custom`, `subscription`) и `subscription`; `threshold`, `interval`, `scan_interval`, `tolerance`, `failures`, `reconnect_delay`, `cooldown`; `hybrid_monitor`, `hybrid_optimize`, `schedule_enabled`, `schedule_type`, `schedule_every`, `list schedule_time`, `schedule_days`, `schedule_action`, `schedule_force`; `paused`, `active_node`, `manual_node`, `list previous` (прежние назначения) |
+| `nodes 'automatic'`, `protocol=_auto` | цель «Автовыбор»: виртуальный узел, на который ссылаются `default_node`, правила и `global.node` |
 | `nodes 'main_router'`, `protocol=_shunt` | «По правилам»: `default_node` — цель «По умолчанию», `option <id правила>` — цель правила |
 | `shunt_rules` | правило: только условия (`domain_resource`, `domain_list`, `ip_list`, `network`, `port`, `source`, `sourcePort`, `protocol`, `inbound`); порядок секций = приоритет |
 | `subscribe_list` | подписка (`remark`, `url`, `user_agent`, `hwid`, `auto_update`, `access_mode`, …); `favorite_node` — пропавшие из ответа избранные |
 
-Избранный сервер отмечен опцией `favorite=1` своей секции `nodes`.
+Избранный сервер отмечен опцией `favorite=1` своей секции `nodes`, выбранный вручную для автовыбора — `auto_candidate=1`.
 
-Цели: `_direct` (напрямую), `_blackhole` (блокировка), `_default` (только в правилах: как «По умолчанию»), id сервера или группы. HWID подписок хранится отдельно, в `/etc/easy_vless/hwid` (сохраняется при sysupgrade).
+Цели: `_direct` (напрямую), `_blackhole` (блокировка), `_default` (только в правилах: как «По умолчанию»), `automatic`, id сервера или группы. HWID подписок хранится отдельно, в `/etc/easy_vless/hwid` (сохраняется при sysupgrade).
 
 ## Проверки серверов и очередь операций
 
@@ -78,7 +80,7 @@ Easy VLESS — это shell/Lua-слой PassWall2, сокращённый до 
 
 Сохранение настроек службу не перезапускает: пакет не регистрирует триггер ucitrack, поэтому `uci commit` из LuCI (обычное «Сохранить») не перезапускает работающую службу в фоне. Перезапуск — всегда явное действие: «Сохранить и запустить», «Применить», «Выбрать» в «Списке узлов», обновление подписки, восстановление копии. Запрос на перезапуск, пришедший во время другого перезапуска (`/etc/init.d/easy_vless restart`), не теряется: он оставляет отметку `/var/lock/easy_vless_restart_again`, и работающий перезапуск повторяется один раз, если конфигурация за это время изменилась.
 
-В 1.3.0 механизм проверки один — для «Проверить», «Проверить все», мастера настройки и автопереключения. `util_sing-box.lua` (`gen_probe_config`) создаёт временный sing-box: по одному локальному SOCKS-входу на каждый проверяемый сервер (до 8 в пачке), с маршрутом только в outbound этого сервера. `curl` запрашивает через вход адрес проверки (не более 4 запросов одновременно, таймаут 5 с). Прямого маршрута у такой конфигурации нет, поэтому неработающий сервер не может «пройти» мимо себя; работающая служба не затрагивается. Пачки выполняются под отдельной блокировкой `/var/lock/easy_vless_probe.lock`.
+В 1.3.0 механизм проверки один — для «Проверить», «Проверить все», мастера настройки и автовыбора. `util_sing-box.lua` (`gen_probe_config`) создаёт временный sing-box: по одному локальному SOCKS-входу на каждый проверяемый сервер (до 8 в пачке), с маршрутом только в outbound этого сервера. `curl` запрашивает через вход адрес проверки (не более 4 запросов одновременно, таймаут 5 с). Прямого маршрута у такой конфигурации нет, поэтому неработающий сервер не может «пройти» мимо себя; работающая служба не затрагивается. Пачки выполняются под отдельной блокировкой `/var/lock/easy_vless_probe.lock`.
 
 Адрес задаёт секция `global_test`. Свой URL проверяется (`http(s)://`, хост, только безопасные символы, не длиннее 512). Успех: 200 или 204 для Google и Cloudflare, 2xx или 3xx для своего адреса.
 
@@ -95,21 +97,27 @@ Easy VLESS — это shell/Lua-слой PassWall2, сокращённый до 
 
 LuCI опрашивает `state`, пока идут проверки. Сортировка «Списка узлов» (`compareNodes` в `common.js`) использует последний результат: сначала работающие по задержке, затем с ошибкой, затем непроверенные; равные значения — по имени, затем по порядку UCI.
 
-## Избранное и Automatic Failover
+## Избранное и автовыбор сервера
 
-**Избранное.** rpcd `nodes favorite <id> <0|1>` меняет только опцию `favorite` секции сервера; служба не перезапускается. При обновлении подписки отметка переносится на тот же сервер (`nodes.lua`, `subscribe.lua`); исчезнувший избранный запоминается в `favorite_node`.
+**Избранное.** rpcd `nodes favorite <id> <0|1>` меняет только опцию `favorite` секции сервера, `nodes candidate` — только `auto_candidate`; служба не перезапускается. При обновлении подписки отметки переносятся на тот же сервер (`nodes.lua`, `subscribe.lua`); исчезнувшие запоминаются в `favorite_node` и `auto_node`.
 
-**Решения** принимает `failover_logic.lua` — чистая функция без UCI и shell, проверяется `tests/failover-test.lua`. **Служба** `failover.lua run` (procd, `/etc/init.d/easy_vless_failover`) запускается только при `failover.enabled=1` и действует только при работающем Easy VLESS. Она читает настройки, проверяет серверы тем же `test.sh` и выполняет переключение.
+**Цель.** `automatic` — обычный узел для всех мест, где выбирается сервер. `auto.lua` читает настройки и строит планы изменений (включить, выключить, выбрать). Генератор (`gen_auto_outbound` в `util_sing-box.lua`) создаёт один selector `automatic`: текущий сервер и все кандидаты (не больше 320), `interrupt_exist_connections = false`. Все правила с этой целью ссылаются на него. Дополнительные экземпляры ACL получают только сервер, текущий на момент их запуска. Если пригодного сервера нет, вместо selector используется блокировка, а не прямое соединение.
+
+**Решения** принимает `failover_logic.lua` — без UCI и shell, проверяется `tests/failover-test.lua`. **Служба** `failover.lua run` (procd, `/etc/init.d/easy_vless_failover`) действует только при `failover.enabled=1` и работающем Easy VLESS. Серверы проверяются тем же `test.sh`, пачками по 8, начиная с текущего и лучших по прошлой задержке; циклы не накладываются.
 
 | Состояние | Когда |
 |---|---|
-| наблюдение | используемый сервер отвечает быстрее порога |
-| ухудшение → подтверждение | неудачи подряд до `failures`, затем пауза `reconnect_delay` и повторная проверка |
-| защитный интервал | после переключения медленный, но отвечающий сервер ещё не меняется |
-| нет кандидатов | ни один избранный не подходит: сервер остаётся |
-| приостановлено | пользователь выбрал неизбранный сервер (`manual_node`) |
+| `ok` | текущий сервер отвечает (и быстрее порога, где порог действует) |
+| `degraded` → `confirming` | неудачи подряд до `failures` (повтор через 10 с), затем `reconnect_delay` и ещё одна проверка |
+| `searching` | идёт поиск замены или сравнение |
+| `cooldown` | после переключения медленный, но отвечающий сервер ещё не меняется |
+| `no_candidates`, `no_servers` | подходящих серверов нет: остаётся текущий |
+| `manual` | вручную выбран сервер не из источника |
+| `paused`, `unused`, `stopped`, `disabled` | приостановлено; никто не использует цель; Easy VLESS остановлен; выключено |
 
-Меняется только «По умолчанию» основного узла `main_router` (или `global.node`, если это сервер). Напрямую, блокировка и группы URL-теста не заменяются. Если сервер уже есть в selector работающей конфигурации, он выбирается через Clash API без перезапуска и записывается в UCI после успешной проверки; иначе конфигурация перезагружается (`app.sh reload` сначала проверяет новую), а при неудаче возвращается прежний сервер. Состояние и журнал (до 50 событий) лежат в `/var/run/easy_vless_failover/`. LuCI читает их через rpcd `failover_status`; `failover apply` применяет сохранённые настройки, `failover resume` снимает паузу.
+**Переключение** — `PUT` selector через Clash API на `127.0.0.1`; в UCI записывается только `failover.active_node`, цели правил не переписываются. Если selector нет или он устарел, конфигурация перезагружается (`app.sh reload` сначала проверяет новую). При аварии (`unavailable`, удалённый сервер) соединения через прежний outbound закрываются (`DELETE /connections/<id>`); при плановой смене они остаются. Состояние и журнал (до 50 событий) лежат в `/var/run/easy_vless_failover/`. LuCI читает их через rpcd `failover_status`; действия rpcd `failover`: `apply`, `enable`, `targets`, `disable`, `select`, `pause`, `resume`, `best`, `next`.
+
+**Обновление с 1.3.0** (`/etc/uci-defaults/easy-vless`): создаётся узел `automatic`; если было `failover.enabled=1` и «По умолчанию» (или основной узел) — сервер VLESS или Trojan, цель становится `automatic`, этот сервер — текущим, прежнее назначение запоминается. Заданные значения настроек сохраняются.
 
 ## Подписки: результат обновления и стратегия запроса
 
@@ -198,13 +206,13 @@ LuCI опрашивает `state`, пока идут проверки. Сорт�
 
 ## Файлы релиза и SHA256SUMS
 
-Релиз `v1.3.0` на странице [Releases](https://github.com/quargelk/easy-vless/releases):
+Релиз `v1.4.0` на странице [Releases](https://github.com/quargelk/easy-vless/releases):
 
 | Файл | Назначение |
 |---|---|
-| `easy-vless_1.3.0-r1_all.ipk`, `easy-vless-1.3.0-r1.apk` | core runtime и подготовленные ресурсы |
-| `easy-vless-sing-box_1.3.0-r1_all.ipk`, `easy-vless-sing-box-1.3.0-r1.apk` | интеграция с sing-box |
-| `luci-app-easy-vless_1.3.0-r1_all.ipk`, `luci-app-easy-vless-1.3.0-r1.apk` | интерфейс LuCI и его переводы |
+| `easy-vless_1.4.0-r1_all.ipk`, `easy-vless-1.4.0-r1.apk` | core runtime и подготовленные ресурсы |
+| `easy-vless-sing-box_1.4.0-r1_all.ipk`, `easy-vless-sing-box-1.4.0-r1.apk` | интеграция с sing-box |
+| `luci-app-easy-vless_1.4.0-r1_all.ipk`, `luci-app-easy-vless-1.4.0-r1.apk` | интерфейс LuCI и его переводы |
 | `install.sh` | installer для обоих форматов |
 | `SHA256SUMS` | SHA-256 файлов релиза (`.ipk`, `.apk`, `install.sh`) |
 
@@ -374,7 +382,7 @@ Installer проверит подпись и SHA256, установит TLS-би
 
 ```sh
 mkdir -p /tmp/easy-vless && cd /tmp/easy-vless
-R=https://github.com/quargelk/easy-vless/releases/download/v1.3.0
+R=https://github.com/quargelk/easy-vless/releases/download/v1.4.0
 curl -fLO $R/SHA256SUMS
 for f in $(awk '{print $2}' SHA256SUMS); do curl -fLO $R/$f; done
 sha256sum -c SHA256SUMS
@@ -385,19 +393,19 @@ sha256sum -c SHA256SUMS
 ```sh
 opkg update
 opkg install sing-box-tiny
-opkg install ./easy-vless_1.3.0-r1_all.ipk
-opkg install ./easy-vless-sing-box_1.3.0-r1_all.ipk
-opkg install ./luci-app-easy-vless_1.3.0-r1_all.ipk
+opkg install ./easy-vless_1.4.0-r1_all.ipk
+opkg install ./easy-vless-sing-box_1.4.0-r1_all.ipk
+opkg install ./luci-app-easy-vless_1.4.0-r1_all.ipk
 /etc/init.d/easy_vless enable
 ```
 
-OpenWrt 25.12 (`apk`): вместо `.ipk` используются `easy-vless-1.3.0-r1.apk`, `easy-vless-sing-box-1.3.0-r1.apk`, `luci-app-easy-vless-1.3.0-r1.apk` (команды выше скачивают оба формата); выполните то же, что делает installer:
+OpenWrt 25.12 (`apk`): вместо `.ipk` используются `easy-vless-1.4.0-r1.apk`, `easy-vless-sing-box-1.4.0-r1.apk`, `luci-app-easy-vless-1.4.0-r1.apk` (команды выше скачивают оба формата); выполните то же, что делает installer:
 
 ```sh
 apk update
 apk add sing-box-tiny
 apk add --virtual .easy-vless-deps $(for f in ./*.apk; do apk adbdump "$f" | sed -n '/^  depends:/,/^ \{0,2\}[a-z]/s/^    - //p'; done | sort -u | grep -vx -e easy-vless -e easy-vless-sing-box -e luci-app-easy-vless -e libc)
-apk add --allow-untrusted --network=no ./easy-vless-1.3.0-r1.apk ./easy-vless-sing-box-1.3.0-r1.apk ./luci-app-easy-vless-1.3.0-r1.apk
+apk add --allow-untrusted --network=no ./easy-vless-1.4.0-r1.apk ./easy-vless-sing-box-1.4.0-r1.apk ./luci-app-easy-vless-1.4.0-r1.apk
 apk del .easy-vless-deps
 ```
 
@@ -503,6 +511,21 @@ LuCI загружает `base.ru.lmo` вместе с нашим каталог�
 
 Исходные списки лежат в [`reference/domains/`](../reference/domains/); файлы в пакете побайтно совпадают с ними (SHA-256 из `tests/resources.sha256`).
 
+## Проверки версии 1.4.0
+
+**CI:** полный запуск для дерева релиза — static checks, сборка `.ipk` и `.apk` официальными SDK, установка и тесты в образах OpenWrt 24.10 и 25.12, сценарии installer'а с обновлением через опубликованные 1.2.0 и 1.3.0 (на `opkg`), UBIFS.
+
+**Тестовый стенд** (rootfs OpenWrt 24.10.3 с `sing-box` 1.12.22 и 25.12.6 с `sing-box-tiny` 1.13.21, x86-64, локальные серверы VLESS и Trojan, без реального роутера):
+
+- TCP, UDP 443, другой UDP и соединение по домену идут через один сервер «Автовыбора»; после смены — все через новый; цели правил в UCI не переписываются; sing-box не перезапускается.
+- Неработающий сервер заменяется самым быстрым избранным; когда не отвечает никто, ничего не проходит и ничего не уходит напрямую (счётчик nftables на WAN — 0).
+- Плановая смена: потерянных новых TCP-соединений нет, переход на новый сервер — через 2–4 с после команды, открытое соединение остаётся на прежнем. Одиночные UDP-датаграммы на стенде изредка теряются и без переключений.
+- Авария: трафик восстановлен через 7–9 с (интервал 15 с, порог 1) и через 73 с (настройки по умолчанию).
+- 305 серверов: память sing-box 37 МБ (с одним — 36 МБ), служба автовыбора — до 4 МБ, применение — 5 с, полное сравнение — 3 минуты.
+- Обновление с 1.3.0 (скрипт настроек), повторный импорт, удаление используемого сервера, обновление подписки с сохранением отметок, «Удалить все узлы».
+
+**Не проверено:** физический роутер; Windows и macOS для скриптов установки с компьютера; настоящая перезагрузка (на стенде — перезапуск служб); возврат на 1.3.0.
+
 ## Проверки версии 1.3.0
 
 **CI** на головном коммите `feature/1.3.0` ([запуск 52085834733](https://github.com/quargelk/easy-vless/actions/runs/52085834733)) прошёл полностью: static checks, сборка `.ipk` и `.apk` официальными SDK, установка и тесты в образах OpenWrt, сценарии installer'а и обновления с 1.2.0 (на `opkg`).
@@ -547,7 +570,7 @@ LuCI загружает `base.ru.lmo` вместе с нашим каталог�
 
 ## Тесты
 
-Таблица соответствует `main`; в `feature/1.3.0` добавлен `tests/failover-test.lua` (решения автопереключения).
+Решения автовыбора проверяет `tests/failover-test.lua`, цель «Автовыбор» и планы изменений — `tests/auto-test.lua`.
 
 | Тест | Где | Что проверяет |
 |---|---|---|
@@ -616,6 +639,7 @@ CI по событиям (проверяет `tests/ci/workflow-events.py`):
 |---|---|
 | pull request, workflow_dispatch | полный CI: `checks`, `build`, `build-apk`, `dist`, вся матрица `runtime-tests` (13 образов × 4 группы, из них 6 образов OpenWrt 25.12 с `apk`; с e2e в Chromium), `ubifs` |
 | push в main | `checks`, `build`, `build-apk`, `dist` — то же дерево уже прошло полный CI в своём pull request |
+| pull request или push в main только с документацией (`docs/`, `*.md` в корне; решает `tests/ci/change-kind.sh`) | `checks`; остальные jobs пропускаются |
 | тег `v*` | `checks`, `build`, `build-apk`, `dist`, `release`: черновик релиза создаётся, только если есть успешный полный запуск CI для того же дерева (`tree_id`); матрица повторно не запускается |
 
 ### Порядок выпуска релиза

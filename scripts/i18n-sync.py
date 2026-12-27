@@ -30,7 +30,7 @@ MENU_GLOB = os.path.join(ROOT, 'luci', 'root', 'usr', 'share', 'luci', 'menu.d',
 # Generic words that LuCI's own catalogs (base.<lang>.lmo, loaded together
 # with ours and taking precedence) translate with another meaning: here they
 # are only allowed with a translation context, _('Up', 'move row').
-NEED_CONTEXT = {'Automatic', 'OK', 'Up', 'Down', 'Target', 'none', 'Save & Apply', 'From', 'To', 'Public Key', 'Proxy'}
+NEED_CONTEXT = {'Automatic', 'Disable', 'Hybrid', 'Mode', 'OK', 'Up', 'Down', 'Target', 'none', 'Save & Apply', 'From', 'To', 'Public Key', 'Proxy'}
 
 ESC = {'n': '\n', 't': '\t', 'r': '\r', 'b': '\b', 'f': '\f', 'v': '\v', '0': '\0'}
 

@@ -1251,7 +1251,7 @@ return baseclass.extend({
 		switch (mode) {
 		case 'latency': return _('Best latency');
 		case 'scheduled': return _('Scheduled');
-		case 'hybrid': return _('Hybrid');
+		case 'hybrid': return _('Hybrid', 'selection mode');
 		}
 		return _('Failover');
 	},
@@ -1330,7 +1330,7 @@ return baseclass.extend({
 			return rows;
 		const features = res.features || {};
 		const lastSwitch = st.last_switch || L.toArray(res.events).filter(function(e) { return e.result == 'switched'; }).pop();
-		rows.push([ _('Mode'), this.modeName(res.settings && res.settings.mode) ]);
+		rows.push([ _('Mode', 'automatic selection'), this.modeName(res.settings && res.settings.mode) ]);
 		rows.push([ _('Current server'), res.current ? this.label(res.current) : '-' ]);
 		rows.push([ _('Latency'), last.ok ? _('%d ms').format(last.delay) : (last.time ? _('failed') : '-') ]);
 		/* Failover tests only the server in use: say how many were checked */

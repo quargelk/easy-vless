@@ -44,6 +44,7 @@ msgid "There is no server to choose from yet. Mark servers with ♥ or choose an
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgctxt "automatic selection"
 msgid "Disable"
 msgstr ""
 
@@ -885,6 +886,7 @@ msgid "Scheduled"
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgctxt "selection mode"
 msgid "Hybrid"
 msgstr ""
 
@@ -1016,6 +1018,7 @@ msgid "Automatic selection"
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgctxt "automatic selection"
 msgid "Mode"
 msgstr ""
 
