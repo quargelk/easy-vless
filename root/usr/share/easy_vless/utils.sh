@@ -32,8 +32,8 @@ EV_SINGBOX_MIN_VERSION="1.12.0"
 EV_CLASH_API_FILE="${TMP_PATH}/clash_api"
 EV_CLASH_API_DEFAULT_PORT="9095"
 # One operation at a time (0.7.2): service start and stop (app.sh), the
-# configuration check (app.sh check) and the Server Test / URL Test instance
-# (test.sh url_test_node) all generate sing-box configs and start or kill
+# configuration check (app.sh check) and the server test instance
+# (test.sh probe) all generate sing-box configs and start or kill
 # processes. stop() ends with a sweep that kills every leftover
 # "easy_vless/" process, which also hit the config generator
 # (luci/easy_vless/util_sing-box.lua) of a check running at that moment:
@@ -437,7 +437,7 @@ ln_run() {
 
 	if [  "${file_func%%/*}" != "${file_func}" ]; then
 		[ ! -L "${file_func}" ] && {
-			# Easy VLESS: helper instances (test.sh url_test_node) may run
+			# Easy VLESS: helper instances (test.sh probe) may run
 			# while the service is stopped, when start() has not created it.
 			mkdir -p "${TMP_BIN_PATH}"
 			ln -s "${file_func}" "${TMP_BIN_PATH}/${ln_name}" >/dev/null 2>&1

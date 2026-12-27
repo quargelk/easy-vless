@@ -336,5 +336,25 @@ do
 	check("trojan import: a VLESS entry with a password is refused", #r.add == 0 and why(r) == "invalid:password")
 end
 
+-- ---------------------------------------------------------------- 1.3.0: favorites, failover, test address
+do
+	local text = CONFIG .. "\n\nconfig failover 'failover'\n\toption enabled '1'\n\toption threshold '500'\n\nconfig global_test 'global_test'\n\toption url_mode 'cloudflare'\n"
+	text = text:gsub("(config nodes 'srv1'\n)", "%1\toption favorite '1'\n")
+	local b = T.make_backup({ config = text }, {}, hash)
+	local res = T.check_backup(b, hash)
+	local back = T.parse_uci(b.files.config)
+	local found = {}
+	for _, sec in ipairs(back or {}) do found[sec[".name"] or ""] = sec end
+	check("backup 1.3.0: favorite, failover and test settings are part of the file and accepted", res.ok
+		and found.srv1.favorite == "1" and found.failover.threshold == "500" and found.global_test.url_mode == "cloudflare")
+	local e = T.export(back, "nodes")
+	check("export: the favorite mark of a server is kept", e.items[1].favorite == "1")
+	local i = T.check_import(e, { { [".type"] = "global", [".name"] = "global" } })
+	check("import: the favorite mark is taken over", i.ok and i.add[1].favorite == "1")
+	e.items[1].favorite = "yes; reboot"
+	i = T.check_import(e, { { [".type"] = "global", [".name"] = "global" } })
+	check("import: another value than 0 or 1 is refused", i.ok and #i.add == 0 and i.skipped[1].field == "favorite")
+end
+
 print(string.format("\n===== backup and import: %d passed, %d failed =====", pass, fail))
 os.exit(fail == 0 and 0 or 1)

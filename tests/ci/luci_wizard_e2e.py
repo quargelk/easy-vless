@@ -344,9 +344,8 @@ def main():
         step(page, S_TEST)
         v = wait_tests(page)
         shot(page, "03-test-failed")
-        check("Server Test of the closed port fails", v == "bad")
+        check("test of the closed port fails", v == "bad")
         check("failure reason shown", len(page.inner_text("#ev-wiz-servertest")) > 10)
-        check("failed Server Test: URL Test not run", "not run" in page.inner_text("#ev-wiz-urltest"))
         check("failure: 'Repeat test' offered", page.query_selector("#ev-wiz-retest") is not None)
         check("failure: 'Continue anyway' offered", "Continue anyway" in page.inner_text("#ev-wiz-next"))
         click(page, "#ev-wiz-retest")
@@ -380,13 +379,11 @@ def main():
         v = wait_tests(page)
         shot(page, "05-test-ok")
         st_txt = page.inner_text("#ev-wiz-servertest")
-        url_txt = page.inner_text("#ev-wiz-urltest")
-        check("Server Test passes (%s)" % st_txt.replace("\n", " "), "PASS" in st_txt)
-        check("URL Test (https://x.com) passes (%s)" % url_txt.replace("\n", " "), "PASS" in url_txt)
+        check("the test passes, with a latency (%s)" % st_txt.replace("\n", " "), "PASS" in st_txt and "ms" in st_txt)
         check("verdict: the server works", v == "ok")
         st = test_state()
         check("wizard tests ran through the router's test queue (results stored)",
-              any(r.get("node") == good_id and r.get("result", {}).get("kind") == "url" for r in st.get("results", [])))
+              any(r.get("node") == good_id and r.get("result", {}).get("ok") for r in st.get("results", [])))
 
         # back / forward keep the values
         click(page, "#ev-wiz-back")
@@ -425,7 +422,7 @@ def main():
         # ---------------------------------------------------------- review
         shot(page, "07-review")
         rv = page.inner_text(".ev-wiz-body")
-        for s in ("Wizard Test", "RUSSIA", "DNS", "Forwarding", "TPROXY", "main switch", "URL Test", "20443"):
+        for s in ("Wizard Test", "RUSSIA", "DNS", "Forwarding", "TPROXY", "main switch", "Test", "20443"):
             check("review shows %s" % s, s in rv)
         check("review: nothing written yet (node empty, switch off, no rules)",
               uci("@global[0].node") == "" and uci("@global[0].enabled") == "0" and "shunt_rules" not in sh("uci -q show easy_vless"))
@@ -476,7 +473,7 @@ def main():
         check("wizard_completed=1", uci("@global[0].wizard_completed") == "1")
         check("main node = Main Router", uci("@global[0].node") == "main_router")
         check("Default -> the server", uci("main_router.default_node") == good_id)
-        for rule, target in (("RUSSIA", "_direct"), ("PROXY", good_id), ("QUIC", good_id), ("UDP", good_id)):
+        for rule, target in (("RUSSIA", "_direct"), ("PROXY", "_default"), ("QUIC", "_default"), ("UDP", "_default")):
             check("rule %s created with target %s" % (rule, target), uci(rule + ".remarks") == rule and uci("main_router." + rule) == target)
         check("rule order RUSSIA, PROXY, QUIC, UDP",
               [l.split(".")[1].split("=")[0] for l in sh("uci -q show easy_vless | grep '=shunt_rules$'").splitlines()] == ["RUSSIA", "PROXY", "QUIC", "UDP"])
@@ -655,7 +652,7 @@ def main():
         click(page, "#ev-wiz-next")
         step(page, S_TEST)
         v = wait_tests(page)
-        check("subscription server: Server Test and URL Test pass", v == "ok")
+        check("subscription server: the test passes", v == "ok")
         click(page, "#ev-wiz-next")
         step(page, S_ROUTING)
         click(page, "#ev-wiz-next")
@@ -708,7 +705,7 @@ def main():
         page.evaluate("(id) => { const b = document.getElementById('ev-btn-test-' + id); if (b) { b.disabled = false; b.click(); b.click(); } }", manual_id)
         time.sleep(2)
         st = test_state()
-        q = [x for x in st.get("queue", []) if x.get("node") == manual_id] + ([st["current"]] if st.get("current", {}).get("node") == manual_id else [])
+        q = [x for x in st.get("queue", []) if x.get("node") == manual_id] + ([st["current"]] if manual_id in st.get("current", {}).get("nodes", []) else [])
         check("repeated click: the server is queued once (%s)" % q, len(q) <= 1)
         check("repeated click: no 'still running' notice", no_wait_notice(page))
         # leave the page while testing and come back: state from the router
@@ -727,12 +724,24 @@ def main():
         check("Test All: the manual server now has a latency", "ms" in lat_text(page, manual_id))
         order = row_order(page)
         check("sort by latency after Test All: the failed server is last (%s)" % order, order[-1] == bad_sub)
-        # URL Test and Server Test of the same server at once
-        page.click("#ev-btn-test-" + manual_id)
-        page.click("#ev-btn-urltest-" + manual_id)
-        wait_tests_idle()
-        page.wait_for_function("(id) => !document.getElementById('ev-btn-urltest-' + id).disabled", arg=manual_id, timeout=60000)
-        check("Server Test + URL Test of one server: both results shown", "URL Test" in page.inner_text("#ev-state-" + manual_id))
+        # one test button and one latency per server
+        pid_before_favorite = status().get("pid")
+        check("Node List: no separate URL Test button or line", page.query_selector("#ev-btn-urltest-" + manual_id) is None
+              and "URL Test:" not in page.inner_text("#ev-state-" + manual_id))
+        # favorites: one click on the heart, stored at once
+        page.click("#ev-fav-" + manual_id)
+        page.wait_for_function("(id) => document.getElementById('ev-fav-' + id).textContent == '\u2665'", arg=manual_id, timeout=30000)
+        check("favorite: stored in UCI by one click", uci(manual_id + ".favorite") == "1")
+        check("favorite: the service was not restarted", status().get("pid") == pid_before_favorite)
+        page.reload()
+        page.wait_for_selector("#ev-fav-" + manual_id, timeout=60000)
+        check("favorite: still shown after a reload", page.inner_text("#ev-fav-" + manual_id) == "\u2665")
+        page.click("#ev-fav-" + manual_id)
+        page.wait_for_function("(id) => document.getElementById('ev-fav-' + id).textContent == '\u2661'", arg=manual_id, timeout=30000)
+        check("favorite: removed by the second click", uci(manual_id + ".favorite") == "")
+        check("Node List: Automatic Failover is off by default", uci("failover.enabled") == "0"
+              and "off" in page.inner_text("#ev-failover-status"))
+        shot(page, "18b-nodelist-failover")
         # subscription update in Node List: Updating…, then the result
         page.wait_for_selector("#ev-sub-update-" + sub_id, timeout=10000)
         page.click("#ev-sub-update-" + sub_id)
@@ -777,7 +786,7 @@ def main():
         # Main: target test through the same queue
         page.goto(EV + "/main")
         page.wait_for_selector("#ev-main-tests", timeout=60000)
-        check("Main: last Server Test result of the active target shown", "ms" in page.inner_text("#ev-main-tests"))
+        check("Main: last test result of the active target shown", "ms" in page.inner_text("#ev-main-tests"))
 
         # ---------------------------------------------------------- Trojan (1.1)
         if TROJAN:
@@ -804,7 +813,7 @@ def main():
             click(page, "#ev-wiz-next")
             step(page, S_TEST)
             v = wait_tests(page)
-            check("wizard: Server Test and URL Test through the Trojan server pass (%s)" % v, v == "ok")
+            check("wizard: the test through the Trojan server passes (%s)" % v, v == "ok")
             shot(page, "22-wizard-trojan-test")
             click(page, "#ev-wiz-cancel")
             click(page, "#ev-wiz-cancel-yes")
@@ -833,15 +842,11 @@ def main():
             check("Node List: the Trojan row shows name, protocol, port and security (%s)" % row.replace("\n", " | ")[:160],
                   "Trojan NL" in row and "Trojan" in row.replace("Trojan NL", "") and "20445" in row and "TLS" in row)
             check("Node List: the password is not on the page", trojan_pw not in page.inner_text("body"))
-            # Server Test and URL Test of the Trojan server
+            # test of the Trojan server
             page.click("#ev-btn-test-" + tid)
             page.wait_for_function("(id) => { const e = document.querySelector('#ev-lat-' + id + ' [data-test-state]'); return e && e.getAttribute('data-test-state') == 'passed'; }",
                                    arg=tid, timeout=120000)
-            check("Node List: Server Test of the Trojan server passes with a latency", "ms" in lat_text(page, tid))
-            page.click("#ev-btn-urltest-" + tid)
-            wait_tests_idle()
-            page.wait_for_function("(id) => !document.getElementById('ev-btn-urltest-' + id).disabled", arg=tid, timeout=60000)
-            check("Node List: URL Test of the Trojan server shown", "URL Test" in page.inner_text("#ev-state-" + tid))
+            check("Node List: the test of the Trojan server passes with a latency", "ms" in lat_text(page, tid))
             # editor: protocol Trojan, a masked password, no UUID / Flow
             page.click('tr[data-sid="%s"] .cbi-button-edit' % tid)
             page.wait_for_selector('#modal_overlay .modal [data-name="password"]', timeout=30000)

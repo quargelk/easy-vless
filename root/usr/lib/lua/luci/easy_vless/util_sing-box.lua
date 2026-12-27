@@ -928,9 +928,61 @@ function gen_config(var)
 				return nil
 			end
 
+			-- Easy VLESS 1.3.0: with Automatic Failover the server of
+			-- Default is a selector over it and the favorite servers, so
+			-- switching needs no restart (failover.lua, Clash API). The member
+			-- tags differ with every generation, so a selection remembered in
+			-- sing-box's cache never overrides the configured server.
+			local function gen_failover_default(current_id)
+				if flag ~= "acl_default" and flag ~= "ev_check" then return nil end
+				if api.uci_get_c("failover", "enabled") ~= "1" then return nil end
+				local function usable(n)
+					return n and n[".type"] == "nodes" and n.type == "sing-box" and (n.protocol == "vless" or n.protocol == "trojan")
+				end
+				if not usable(api.uci_get_c(current_id)) then return nil end
+				if node["default_proxy_tag"] and node["default_proxy_tag"] ~= current_id then return nil end
+				local ids = { current_id }
+				api.uci_foreach_c("nodes", function(n)
+					if #ids < 32 and n.favorite == "1" and n[".name"] ~= current_id and usable(n) then
+						ids[#ids + 1] = n[".name"]
+					end
+				end)
+				local random = io.open("/dev/urandom", "rb")
+				local nonce = random and random:read(2) or ""
+				if random then random:close() end
+				nonce = string.format("%02x%02x", nonce:byte(1) or 0, nonce:byte(2) or 0)
+				local tags, members = {}, {}
+				for _, id in ipairs(ids) do
+					local tag = gen_outbound_get_tag(flag, id, "fo" .. nonce .. "-" .. id, {
+						fragment = singbox_settings.fragment == "1",
+						record_fragment = singbox_settings.record_fragment == "1",
+					})
+					if tag then
+						tags[#tags + 1] = tag
+						members[id] = tag
+					end
+				end
+				if not members[current_id] then return nil end
+				table.insert(outbounds, {
+					type = "selector",
+					tag = "default",
+					outbounds = tags,
+					default = members[current_id],
+					interrupt_exist_connections = true,
+				})
+				COMMON.failover = { selector = "default", members = members }
+				return "default"
+			end
+
 			--default_node
 			local default_node_id = node.default_node or "_direct"
-			COMMON.default_outbound_tag = gen_shunt_node("default", default_node_id)
+			COMMON.default_outbound_tag = gen_failover_default(default_node_id) or gen_shunt_node("default", default_node_id)
+			-- a server that no longer exists or cannot be generated: reject,
+			-- never silently go direct
+			if not COMMON.default_outbound_tag and default_node_id ~= "" then
+				api.log(1, "!!! The server of Default is not usable: connections that would go to it are blocked until another one is selected.")
+				COMMON.default_outbound_tag = "block"
+			end
 
 			if inner_fakedns == "1" and node["default_fakedns"] == "1" then
 				remote_dns_fake = true
@@ -1612,7 +1664,8 @@ function gen_config(var)
 		--   rules      index of a route rule -> shunt_rules section id
 		--   outbounds  outbound tag -> node id (server)
 		if var["meta_file"] then
-			local meta = { node = node_id, default_outbound = COMMON.default_outbound_tag, rules = {}, outbounds = {} }
+			local meta = { node = node_id, default_outbound = COMMON.default_outbound_tag, rules = {}, outbounds = {},
+				failover = COMMON.failover }
 			for i, r in ipairs(route.rules) do
 				if rule_meta[r] then
 					meta.rules[#meta.rules + 1] = { index = i, id = rule_meta[r] }
@@ -1647,6 +1700,106 @@ function gen_config(var)
 		end
 		return jsonc.stringify(config, 1)
 	end
+end
+
+-- Easy VLESS 1.3.0: configuration of the temporary instance that tests
+-- servers (test.sh: Test, Test All and Automatic Failover use this one
+-- mechanism). One local SOCKS inbound per server, each routed to exactly that
+-- server's outbound; everything else is rejected and there is no direct
+-- outbound, so a test can never succeed without the server. route.default_mark
+-- keeps the instance's own connections out of the transparent proxy.
+--   var.nodes / var.ports   node ids and the SOCKS port of each (same order)
+--   var.direct_dns_*        resolver of the server domain names
+--   var.meta_file           { ports = { id -> port }, skipped = { id -> why } }
+local PROBE_XRAY_TRANSPORT = { tcp = true, raw = true, ws = true, grpc = true, httpupgrade = true, http = true, quic = true }
+
+function gen_probe_config(var)
+	local ids, ports = var["nodes"] or {}, var["ports"] or {}
+	local inbounds, outbounds, rules = {}, {}, {}
+	local meta = { ports = {}, skipped = {} }
+	local dns_servers = { { type = "local", tag = "local" } }
+	local resolver = "local"
+	local proto = var["direct_dns_proto"] == "tcp" and "tcp" or "udp"
+	if var["direct_dns_server"] and var["direct_dns_server"] ~= "" then
+		table.insert(dns_servers, {
+			tag = "direct",
+			type = proto,
+			server = var["direct_dns_server"],
+			server_port = tonumber(var["direct_dns_port"]) or 53,
+		})
+		resolver = "direct"
+	end
+
+	for i, id in ipairs(ids) do
+		local node = api.uci_get_c(id)
+		local reason
+		if type(node) ~= "table" or (node.protocol ~= "vless" and node.protocol ~= "trojan") then
+			reason = "unsupported"
+		elseif node.type ~= "sing-box" then
+			-- an Xray node whose settings sing-box can express is tested as such
+			if PROBE_XRAY_TRANSPORT[node.transport or "tcp"] then
+				node = api.clone(node)
+				node.type = "sing-box"
+			else
+				reason = "unsupported"
+			end
+		end
+		local outbound
+		if not reason then
+			local ok, res = pcall(gen_outbound, "probe", node, "probe-" .. i, {})
+			if ok and res and res.server and res.server_port then
+				outbound = res
+			else
+				reason = "invalid"
+			end
+		end
+		if outbound then
+			local port = tonumber(ports[i])
+			for k in pairs(outbound) do
+				if k:find("_") == 1 then outbound[k] = nil end
+			end
+			outbound.detour = nil
+			if outbound.domain_resolver then
+				if not api.datatypes.hostname(outbound.server) then
+					outbound.domain_resolver = nil
+				elseif outbound.domain_resolver.server == "local" then
+					outbound.domain_resolver.server = resolver
+				end
+			end
+			table.insert(outbounds, outbound)
+			table.insert(inbounds, { type = "socks", tag = "in-" .. i, listen = "127.0.0.1", listen_port = port })
+			table.insert(rules, { inbound = "in-" .. i, action = "route", outbound = outbound.tag })
+			meta.ports[id] = port
+		else
+			meta.skipped[id] = reason
+		end
+	end
+	table.insert(rules, { action = "reject" })
+
+	for _, v in pairs(GLOBAL.DNS_SERVER) do
+		v.server.detour = nil
+		v.server.domain_resolver = resolver
+		table.insert(dns_servers, v.server)
+	end
+
+	if var["meta_file"] then
+		local f = io.open(var["meta_file"], "w")
+		if f then
+			f:write(jsonc.stringify(meta))
+			f:close()
+		end
+	end
+
+	-- without an outbound sing-box would add a direct one: no configuration
+	if #outbounds == 0 then return "" end
+
+	return jsonc.stringify({
+		log = { level = "warn", timestamp = true },
+		dns = { servers = dns_servers, final = resolver },
+		inbounds = inbounds,
+		outbounds = outbounds,
+		route = { rules = rules, default_domain_resolver = { server = resolver }, default_mark = 255 },
+	}, 1)
 end
 
 function gen_proto_config(var)
@@ -1727,6 +1880,7 @@ function gen_proto_config(var)
 end
 
 _G.gen_config = gen_config
+_G.gen_probe_config = gen_probe_config
 _G.gen_proto_config = gen_proto_config
 _G.geo_convert_srs = geo_convert_srs
 

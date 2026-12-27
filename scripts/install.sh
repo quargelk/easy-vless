@@ -5,7 +5,10 @@
 # https://github.com/quargelk/easy-vless
 #
 # A plain, readable shell script: download it, read it, then run it as root.
-#   wget -O /tmp/install.sh https://github.com/quargelk/easy-vless/releases/download/v1.2.0/install.sh
+# wget of OpenWrt 24.x (uclient-fetch) cannot read the long response headers
+# of github.com and reports "Connection timed out": curl is used instead.
+#   opkg update && opkg install curl    # OpenWrt 24.x (25.x: apk add curl)
+#   curl -fL -o /tmp/install.sh https://github.com/quargelk/easy-vless/releases/download/v1.3.0/install.sh
 #   sh /tmp/install.sh --check          # only check the router, install nothing
 #   sh /tmp/install.sh                  # install
 #
@@ -75,13 +78,13 @@
 
 set -u
 
-EV_VERSION="1.2.0-r1"
-EV_TAG="v1.2.0"
+EV_VERSION="1.3.0-r1"
+EV_TAG="v1.3.0"
 EV_REPO="quargelk/easy-vless"
 EV_BASE_URL="https://github.com/${EV_REPO}/releases/download/${EV_TAG}"
 # Release date of this installer: a system clock before this date is certainly
 # wrong, and TLS certificates cannot be verified with it.
-EV_MIN_DATE="2026-10-20"
+EV_MIN_DATE="2026-12-27"
 EV_PACKAGES="easy-vless easy-vless-sing-box luci-app-easy-vless"
 SINGBOX_MIN="1.12.0"
 # Supported OpenWrt major releases and the package manager each one uses
@@ -245,24 +248,27 @@ apk_file_depends() {
 	apk adbdump "$1" 2>/dev/null | sed -n '/^  depends:/,/^ \{0,2\}[a-z]/s/^    - //p' | sed 's/[<>=~].*$//'
 }
 
+# lists_stream: the downloaded package indexes of all feeds
+lists_stream() {
+	local l
+	for l in "$(opkg_lists_dir)"/*; do
+		[ -f "$l" ] || continue
+		case "$l" in *.sig) continue ;; esac
+		{ gzip -dc "$l" 2>/dev/null || cat "$l"; }
+		echo
+	done
+}
+
 # feed_sha256 PACKAGE FILE: SHA256 of FILE from the (signature-checked) feed
 # index, via "opkg info" or, when that does not print it, the downloaded lists
 feed_sha256() {
-	local sum l
+	local sum
 	sum="$(pkg_field "$1" SHA256sum)"
-	if [ -z "$sum" ]; then
-		for l in "$(opkg_lists_dir)"/*; do
-			[ -f "$l" ] || continue
-			case "$l" in *.sig) continue ;; esac
-			sum="$( { gzip -dc "$l" 2>/dev/null || cat "$l"; } | awk -v p="$1" -v f="$2" '
-				/^Package: / { pkg = $2; file = ""; sha = "" }
-				/^Filename: / { file = $2 }
-				/^SHA256sum: / { sha = $2 }
-				/^$/ { if (pkg == p && file == f && sha != "") { print sha; exit } }
-				END { if (pkg == p && file == f && sha != "") print sha }' | head -n1)"
-			[ -n "$sum" ] && break
-		done
-	fi
+	[ -n "$sum" ] || sum="$(lists_stream | awk -v p="$1" -v f="$2" '
+		/^Package: / { pkg = $2; file = ""; sha = "" }
+		/^Filename: / { file = $2 }
+		/^SHA256sum: / { sha = $2 }
+		/^$/ { if (pkg == p && file == f && sha != "") { print sha; exit } }' | head -n1)"
 	echo "$sum"
 }
 
@@ -391,29 +397,58 @@ explain_download_error() {
 	local url="$1" text="$2" host
 	host="$(url_host "$url")"
 	case "$text" in
-		*"certificate is self-signed or not signed by a trusted CA"*)
+		*"certificate is self-signed or not signed by a trusted CA"*|*"not correctly signed by the trusted CA"*|*"unable to get local issuer"*|*"self-signed certificate"*|*"self signed certificate"*)
 			echo "the TLS certificate of ${host} is not trusted: the CA certificates are missing or outdated. Install the package ca-bundle (see the README section \"HTTPS на новом роутере\" (HTTPS on a new router) for a copy made on a PC); never disable certificate checks" ;;
-		*"unknown error"*|*"not yet valid"*|*"has expired"*)
+		*"unknown error"*|*"not yet valid"*|*"has expired"*|*"validity has not started"*)
 			echo "the TLS certificate of ${host} could not be verified - most likely the system time is wrong (now: $(date -u '+%Y-%m-%d %H:%M UTC')). Set the time, e.g. 'ntpd -n -q -p 0.openwrt.pool.ntp.org', and run the installer again" ;;
 		*"SSL support not available"*)
 			echo "wget (uclient-fetch) has no TLS backend: libustream-mbedtls (and ca-bundle) must be installed" ;;
+		*"Could not resolve host"*)
+			echo "the name ${host} cannot be resolved (DNS). Check the internet connection and the DNS server of the router ('nslookup ${host}')" ;;
 		*"Operation not permitted"*|*"Failed to send request"*)
 			if ! is_ip_literal "$host" && command -v nslookup >/dev/null 2>&1 && ! nslookup "$host" >/dev/null 2>&1; then
 				echo "the name ${host} cannot be resolved (DNS). Check the internet connection and the DNS server of the router ('nslookup ${host}')"
 			else
 				echo "the connection to ${host} was refused by the router itself (\"Operation not permitted\"): a DNS failure or a firewall rule blocking the router's own traffic, e.g. a leftover proxy (PassWall/PassWall2, another Easy VLESS). Check 'nslookup ${host}' and 'nft list ruleset'"
 			fi ;;
-		*"HTTP error 404"*)
+		*"HTTP error 404"*|*"returned error: 404"*)
 			echo "the file does not exist at this URL (HTTP 404): wrong release version, release not published yet, or missing asset" ;;
 		*"HTTP error"*)
 			echo "the server answered with an error ($(echo "$text" | grep -o 'HTTP error [0-9]*' | head -n1))" ;;
-		*"timed out"*|*"Connection failed"*|*"reset"*|*"Connection error"*)
+		*"returned error:"*)
+			echo "the server answered with an error ($(echo "$text" | grep -o 'returned error: [0-9]*' | head -n1))" ;;
+		*"timed out"*|*"Connection failed"*|*"reset"*|*"Connection error"*|*"Failed to connect"*)
 			echo "no connection to ${host}: check the internet connection of the router" ;;
 		*"Signature check failed"*|*"usign"*)
 			echo "the signature of the package lists could not be verified: the opkg keys (/etc/opkg/keys, package openwrt-keyring) or usign are missing" ;;
 		*)
 			echo "see the output above" ;;
 	esac
+}
+
+# https_error_text FILE: the lines of a wget log that say why it failed
+https_error_text() {
+	grep -v -e '^Downloading ' -e '^Connecting to ' -e '^Writing to ' -e '^Redirected to ' -e '^$' "$1" | tail -n 3
+}
+
+# download_failed WHAT URL TEXT: report the request and stop with a diagnosis
+download_failed() {
+	echo "[easy-vless] ERROR: $1" >&2
+	echo "[easy-vless]   URL:    $2" >&2
+	echo "[easy-vless]   output: $(echo "$3" | tr '\n' ' ')" >&2
+	die "$(explain_download_error "$2" "$3")"
+}
+
+is_github() { case "$1" in https://github.com/*) return 0 ;; esac; return 1; }
+
+# install_curl: curl from the official feed. It is a dependency of Easy VLESS
+# anyway; it is only installed this early when wget cannot download the release
+# files. Nothing is installed with --check.
+install_curl() {
+	[ "$OPT_CHECK" = "0" ] || die "wget of this OpenWrt release cannot download from github.com (its response headers are longer than uclient-fetch reads). Install curl first ('opkg update && opkg install curl', apk: 'apk add curl') and run the check again, or use --local DIR"
+	say "wget cannot download from github.com - installing curl from the official feed ..."
+	if [ "$PM" = "apk" ]; then apk add curl >&2; else opkg install curl >&2; fi
+	command -v curl >/dev/null 2>&1
 }
 
 # fetch URL FILE DESCRIPTION: HTTPS download with certificate verification,
@@ -426,7 +461,13 @@ fetch() {
 	while :; do
 		n=$((n + 1))
 		rm -f "$out.part"
-		wget -O "$out.part" "$url" >"$err" 2>&1
+		# github.com with curl when it is there, everything else with wget
+		if is_github "$url" && command -v curl >/dev/null 2>&1; then
+			curl -sS -f -L --proto '=https' --proto-redir '=https' --connect-timeout 20 \
+				--max-time 600 -o "$out.part" "$url" >"$err" 2>&1
+		else
+			wget -O "$out.part" "$url" >"$err" 2>&1
+		fi
 		rc=$?
 		if [ "$rc" = "0" ] && [ -s "$out.part" ]; then
 			mv -f "$out.part" "$out" || die "cannot write $out"
@@ -434,17 +475,21 @@ fetch() {
 		fi
 		rm -f "$out.part"
 		[ "$rc" = "0" ] && echo "empty response" >>"$err"
-		text="$(grep -v -e '^Downloading ' -e '^Connecting to ' -e '^Writing to ' -e '^Redirected to ' -e '^$' "$err" | tail -n 3)"
+		text="$(https_error_text "$err")"
+		# uclient-fetch of OpenWrt 24.x reports github.com's headers (longer
+		# than its 4096 byte line limit) as a timeout: go on with curl
+		if is_github "$url" && ! command -v curl >/dev/null 2>&1; then
+			case "$text" in
+				*"timed out"*|*"Connection error"*) install_curl && { n=0; continue; } ;;
+			esac
+		fi
 		case "$text" in
-			*"timed out"*|*"Connection failed"*|*"reset"*|*"Failed to send request"*|*"empty response"*)
+			*"timed out"*|*"Connection failed"*|*"reset"*|*"Failed to send request"*|*"empty response"*|*"Failed to connect"*|*"Empty reply"*|*"Recv failure"*)
 				if [ "$n" -lt 3 ]; then sleep 3; continue; fi ;;
 		esac
 		break
 	done
-	echo "[easy-vless] ERROR: download failed: ${what}" >&2
-	echo "[easy-vless]   URL:    ${url}" >&2
-	echo "[easy-vless]   output: $(echo "${text:-wget exit code $rc}" | tr '\n' ' ')" >&2
-	die "$(explain_download_error "$url" "$text")"
+	download_failed "download failed: ${what}" "$url" "${text:-wget exit code $rc}"
 }
 
 # ---------------------------------------------------------------- preflight
@@ -819,7 +864,7 @@ https_probe() {
 		HTTPS_ERR=""
 		return 0
 	fi
-	HTTPS_ERR="$(grep -v -e '^Downloading ' -e '^Connecting to ' -e '^Writing to ' -e '^Redirected to ' -e '^$' "$err" | tail -n 3)"
+	HTTPS_ERR="$(https_error_text "$err")"
 	[ -n "$HTTPS_ERR" ] || HTTPS_ERR="empty response"
 	return 1
 }
@@ -867,10 +912,7 @@ check_https() {
 		warn "HTTPS does not work: $(echo "$HTTPS_ERR" | tr '\n' ' ')"
 		return 0
 	fi
-	echo "[easy-vless] ERROR: HTTPS test failed" >&2
-	echo "[easy-vless]   URL:    ${HTTPS_URL}" >&2
-	echo "[easy-vless]   output: $(echo "$HTTPS_ERR" | tr '\n' ' ')" >&2
-	die "$(explain_download_error "$HTTPS_URL" "$HTTPS_ERR")"
+	download_failed "HTTPS test failed" "$HTTPS_URL" "$HTTPS_ERR"
 }
 
 # local_index_ok: --local DIR has the base feed index of this router
@@ -1166,6 +1208,21 @@ all_feeds() {
 	fi
 }
 
+# feeds_report TOOL BAD SOFT TEXT LOG: stop when a feed Easy VLESS needs
+# (BAD) is not available; optional feeds (SOFT) only give a warning
+feeds_report() {
+	local tool="$1" bad="$2" soft="$3" text="$4" log="$5" url
+	if [ -n "$bad" ]; then
+		echo "[easy-vless] ERROR: ${tool} update: required package feeds not available:${bad}" >&2
+		[ -n "$text" ] && echo "[easy-vless]   ${tool}: $(echo "$text" | tr '\n' ' ')" >&2
+		# shellcheck disable=SC2086
+		set -- $bad
+		url="$(awk -v n="$1" '$1 == n { print $2; exit }' "$WORKDIR/feeds")"
+		die "$(explain_download_error "$url" "$text") (full log: $log)"
+	fi
+	[ -z "$soft" ] || warn "optional package feeds not available:${soft} (not needed by Easy VLESS; see $log)"
+}
+
 # apk_update: like opkg_update - the feeds Easy VLESS needs (core, kmods,
 # base, packages, luci) must be available, others are optional. apk verifies
 # the signature of every index with /etc/apk/keys.
@@ -1185,14 +1242,7 @@ apk_update() {
 		esac
 	done <"$feeds"
 	text="$(grep -E '^(WARNING|ERROR)' "$log" | head -n 3)"
-	if [ -n "$bad" ]; then
-		echo "[easy-vless] ERROR: apk update: required package feeds not available:${bad}" >&2
-		[ -n "$text" ] && echo "[easy-vless]   apk: $(echo "$text" | tr '\n' ' ')" >&2
-		# shellcheck disable=SC2086
-		set -- $bad
-		die "$(explain_download_error "$(awk -v n="$1" '$1 == n { print $2; exit }' "$feeds")" "$text") (full log: $log)"
-	fi
-	[ -z "$soft" ] || warn "optional package feeds not available:${soft} (not needed by Easy VLESS; see $log)"
+	feeds_report apk "$bad" "$soft" "$text" "$log"
 	[ "$rc" = "0" ] || [ -n "$soft" ] || die "apk update failed: $(echo "${text:-exit code $rc}" | tr '\n' ' ') (full log: $log)"
 }
 
@@ -1208,7 +1258,7 @@ opkg_update() {
 	local log=/tmp/easy-vless-opkg-update.log lists feeds name url bad="" soft="" text
 	lists="$(opkg_lists_dir)"
 	feeds="$WORKDIR/feeds"
-	cat /etc/opkg/distfeeds.conf /etc/opkg/customfeeds.conf 2>/dev/null | awk '$1 ~ /^src/ && NF >= 3 { print $2, $3 }' >"$feeds"
+	all_feeds >"$feeds"
 	[ -s "$feeds" ] || die "no package feeds configured in /etc/opkg/distfeeds.conf"
 	# stale lists from an earlier run must not hide a failed download
 	while read -r name url; do rm -f "$lists/$name" "$lists/$name.sig"; done <"$feeds"
@@ -1221,15 +1271,8 @@ opkg_update() {
 			*) soft="$soft $name" ;;
 		esac
 	done <"$feeds"
-	if [ -n "$bad" ]; then
-		text="$(grep -E 'SSL|Operation not permitted|Failed to send|HTTP error|timed out|Signature|usign|Connection' "$log" | head -n 3)"
-		echo "[easy-vless] ERROR: opkg update: required package feeds not available:${bad}" >&2
-		[ -n "$text" ] && echo "[easy-vless]   opkg: $(echo "$text" | tr '\n' ' ')" >&2
-		# shellcheck disable=SC2086
-		set -- $bad
-		die "$(explain_download_error "$(awk -v n="$1" '$1 == n { print $2; exit }' "$feeds")" "$text") (full log: $log)"
-	fi
-	[ -z "$soft" ] || warn "optional package feeds not available:${soft} (not needed by Easy VLESS; see $log)"
+	text="$(grep -E 'SSL|Operation not permitted|Failed to send|HTTP error|timed out|Signature|usign|Connection' "$log" | head -n 3)"
+	feeds_report opkg "$bad" "$soft" "$text" "$log"
 	grep -qs '^option check_signature' /etc/opkg.conf || warn "opkg signature checking (option check_signature) is not enabled in /etc/opkg.conf"
 }
 
@@ -1279,17 +1322,6 @@ EOF
 }
 
 # ---------------------------------------------------------------- free space
-
-# lists_stream: the downloaded package indexes of all feeds
-lists_stream() {
-	local l
-	for l in "$(opkg_lists_dir)"/*; do
-		[ -f "$l" ] || continue
-		case "$l" in *.sig) continue ;; esac
-		{ gzip -dc "$l" 2>/dev/null || cat "$l"; }
-		echo
-	done
-}
 
 # resolve_new NAME...: every package that "opkg install NAME..." adds to this
 # router - NAMEs and their dependencies, recursively, from the feed indexes -
@@ -1655,6 +1687,17 @@ if [ "$SB_ACTION" = "install" ]; then
 fi
 
 # ---------------------------------------------------------------- 4b. dnsmasq
+# dnsmasq_replaced NEW_CONF: after dnsmasq-full was installed, keep the
+# router's DHCP/DNS configuration exactly as it was and check the result
+dnsmasq_replaced() {
+	DNSMASQ_STAGE=""
+	cp -p /etc/config/dhcp.easy-vless.bak /etc/config/dhcp
+	rm -f "$1"
+	/etc/init.d/dnsmasq restart >/dev/null 2>&1 || warn "dnsmasq restart failed - check 'logread | grep dnsmasq'"
+	dnsmasq_has_nftset || die "dnsmasq-full was installed but dnsmasq still reports no nftset support"
+	say "dnsmasq-full installed (backup of the DHCP config: /etc/config/dhcp.easy-vless.bak)"
+}
+
 # apk: dnsmasq-full provides dnsmasq, so "apk add dnsmasq-full" replaces it in
 # one transaction, with every download finished first. A signed copy of the
 # old package is fetched before for the rollback, /etc/config/dhcp is backed
@@ -1684,13 +1727,7 @@ replace_dnsmasq_apk() {
 		dnsmasq_rollback
 		die "dnsmasq-full could not be installed; ${DNSMASQ_PKG:-dnsmasq} was restored"
 	fi
-	DNSMASQ_STAGE=""
-	# keep the router's DHCP/DNS configuration exactly as it was
-	cp -p /etc/config/dhcp.easy-vless.bak /etc/config/dhcp
-	rm -f /etc/config/dhcp.apk-new
-	/etc/init.d/dnsmasq restart >/dev/null 2>&1 || warn "dnsmasq restart failed - check 'logread | grep dnsmasq'"
-	dnsmasq_has_nftset || die "dnsmasq-full was installed but dnsmasq still reports no nftset support"
-	say "dnsmasq-full installed (backup of the DHCP config: /etc/config/dhcp.easy-vless.bak)"
+	dnsmasq_replaced /etc/config/dhcp.apk-new
 }
 if [ "$DNSMASQ_ACTION" = "replace" ] && [ "$PM" = "apk" ]; then
 	replace_dnsmasq_apk
@@ -1727,13 +1764,7 @@ elif [ "$DNSMASQ_ACTION" = "replace" ]; then
 		[ -n "$DNSMASQ_PKG" ] && dnsmasq_rollback
 		die "dnsmasq-full could not be installed; ${DNSMASQ_PKG:-dnsmasq} was restored"
 	fi
-	DNSMASQ_STAGE=""
-	# keep the router's DHCP/DNS configuration exactly as it was
-	cp -p /etc/config/dhcp.easy-vless.bak /etc/config/dhcp
-	rm -f /etc/config/dhcp-opkg
-	/etc/init.d/dnsmasq restart >/dev/null 2>&1 || warn "dnsmasq restart failed - check 'logread | grep dnsmasq'"
-	dnsmasq_has_nftset || die "dnsmasq-full was installed but dnsmasq still reports no nftset support"
-	say "dnsmasq-full installed (backup of the DHCP config: /etc/config/dhcp.easy-vless.bak)"
+	dnsmasq_replaced /etc/config/dhcp-opkg
 	cd "$WORKDIR" || die "cannot enter $WORKDIR"
 fi
 
@@ -1742,9 +1773,14 @@ OLD_EV="$(installed_version easy-vless)"
 say "installing easy-vless, easy-vless-sing-box, luci-app-easy-vless ${EV_VERSION}${OLD_EV:+ (installed now: ${OLD_EV})} ..."
 IPKS=""
 WAS_INSTALLED=""
+OPKG_REINSTALL=""
 for p in $EV_PACKAGES; do
 	IPKS="$IPKS $PKGDIR/$(pkg_file "$p")"
-	[ -n "$(installed_version "$p")" ] && WAS_INSTALLED="$WAS_INSTALLED $p"
+	have="$(installed_version "$p")"
+	[ -n "$have" ] && WAS_INSTALLED="$WAS_INSTALLED $p"
+	# opkg keeps the installed files when the version is the same, also when
+	# the files in --local DIR were built again
+	[ "$have" = "$EV_VERSION" ] && [ -n "$OPT_LOCAL" ] && OPKG_REINSTALL="--force-reinstall"
 done
 PM_INSTALL="opkg install"; PM_REMOVE="opkg remove"
 [ "$PM" = "apk" ] && { PM_INSTALL="apk add"; PM_REMOVE="apk del"; }
@@ -1778,7 +1814,7 @@ ev_install() {
 		return 1
 	fi
 	# shellcheck disable=SC2086
-	if [ "$PM" = "apk" ]; then apk_install_local $IPKS; else opkg install $IPKS; fi
+	if [ "$PM" = "apk" ]; then apk_install_local $IPKS; else opkg install $OPKG_REINSTALL $IPKS; fi
 }
 if ! ev_install; then
 	# opkg installs the three packages one after another: a failure in the

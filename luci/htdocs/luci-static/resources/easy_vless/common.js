@@ -32,7 +32,9 @@
 
 const CONFIG = 'easy_vless';
 const ROUTER = 'main_router';
-const SERVER_TEST_URL = 'https://www.gstatic.com/generate_204';
+/* test addresses of Test / Test All / Automatic Failover (test.sh) */
+const TEST_URLS = { google: 'https://www.gstatic.com/generate_204', cloudflare: 'https://cp.cloudflare.com/generate_204' };
+/* default test address of the URL Test groups (sing-box "urltest") */
 const URL_TEST_URL = 'https://x.com';
 
 const callStatus = rpc.declare({ object: 'luci.easy_vless', method: 'status', params: [ 'log_from' ], expect: { '': {} } });
@@ -41,12 +43,13 @@ const callStart = rpc.declare({ object: 'luci.easy_vless', method: 'start', expe
 const callStop = rpc.declare({ object: 'luci.easy_vless', method: 'stop', expect: { '': {} } });
 const callImport = rpc.declare({ object: 'luci.easy_vless', method: 'import', params: [ 'links' ], expect: { '': {} } });
 const callSubscribe = rpc.declare({ object: 'luci.easy_vless', method: 'subscribe', params: [ 'action', 'id' ], expect: { '': {} } });
-const callUrltestNode = rpc.declare({ object: 'luci.easy_vless', method: 'urltest_node', params: [ 'node', 'url' ], expect: { '': {} } });
 const callResources = rpc.declare({ object: 'luci.easy_vless', method: 'resources', expect: { '': {} } });
 const callGroups = rpc.declare({ object: 'luci.easy_vless', method: 'groups', expect: { '': {} } });
 const callGroupTest = rpc.declare({ object: 'luci.easy_vless', method: 'group_test', params: [ 'group' ], expect: { '': {} } });
 const callWizardState = rpc.declare({ object: 'luci.easy_vless', method: 'wizard_state', expect: { '': {} } });
-const callTest = rpc.declare({ object: 'luci.easy_vless', method: 'test', params: [ 'action', 'kind', 'nodes' ], expect: { '': {} } });
+const callTest = rpc.declare({ object: 'luci.easy_vless', method: 'test', params: [ 'action', 'nodes' ], expect: { '': {} } });
+const callFailoverStatus = rpc.declare({ object: 'luci.easy_vless', method: 'failover_status', expect: { '': {} } });
+const callFailover = rpc.declare({ object: 'luci.easy_vless', method: 'failover', params: [ 'action' ], expect: { '': {} } });
 const callWizard = rpc.declare({ object: 'luci.easy_vless', method: 'wizard', params: [ 'action' ], expect: { '': {} } });
 const callDiag = rpc.declare({ object: 'luci.easy_vless', method: 'diag', params: [ 'action', 'arg' ], expect: { '': {} } });
 const callTransfer = rpc.declare({ object: 'luci.easy_vless', method: 'transfer', params: [ 'action', 'data', 'kind' ], expect: { '': {} } });
@@ -105,7 +108,6 @@ function lines(v) {
 return baseclass.extend({
 	CONFIG: CONFIG,
 	ROUTER: ROUTER,
-	SERVER_TEST_URL: SERVER_TEST_URL,
 	URL_TEST_URL: URL_TEST_URL,
 
 	E: safeE,
@@ -123,7 +125,8 @@ return baseclass.extend({
 	callCheck: function(node) { return safe(callCheck(node || '')); },
 	callImport: function(links) { return safe(callImport(links)); },
 	callSubscribe: function(action, id) { return safe(callSubscribe(action, id || '')); },
-	callUrltestNode: function(sid, url) { return safe(callUrltestNode(sid, url || '')); },
+	callFailoverStatus: function() { return safe(callFailoverStatus()); },
+	callFailover: function(action) { return safe(callFailover(action)); },
 	callResources: function() { return safe(callResources()); },
 	callGroups: function() { return safe(callGroups()); },
 	callGroupTest: function(id) { return safe(callGroupTest(id)); },
@@ -536,6 +539,12 @@ return baseclass.extend({
 	saveAndCommit: function(map) {
 		const maps = map ? L.toArray(map) : [];
 		let stage = 'form';
+		/* the Automatic Failover settings as they were committed */
+		const failoverSettings = function() {
+			return [ 'enabled', 'threshold', 'interval', 'reconnect_delay', 'failures', 'cooldown' ]
+				.map(function(o) { return uci.get(CONFIG, 'failover', o) || ''; }).join(' ');
+		};
+		const failoverBefore = failoverSettings();
 		return Promise.all(maps.map(function(m) { return m.save(null, true); })).then(function() {
 			stage = 'save';
 			return uci.save();
@@ -559,6 +568,10 @@ return baseclass.extend({
 			return Promise.all(maps.map(function(m) {
 				return m.load().then(function() { return m.renderContents(); });
 			}));
+		}).then(function() {
+			/* start or stop the service, adjust the running instance */
+			if (failoverSettings() != failoverBefore)
+				return safe(callFailover('apply'));
 		}).then(function() {
 			return ui.changes.init();
 		});
@@ -953,24 +966,47 @@ return baseclass.extend({
 		};
 	},
 
-	/* ---------- Server Test / URL Test ---------- */
+	/* ---------- server test ---------- */
 
-	/* Reason of a failed Server Test / URL Test: rpcd's error_kind as a
-	 * translated sentence, curl's own message (error_detail) appended as is. */
+	/* The address Test, Test All and Automatic Failover open through a
+	 * server (config global_test). */
+	testUrl: function() {
+		const mode = uci.get(CONFIG, 'global_test', 'url_mode');
+		if (mode == 'custom')
+			return uci.get(CONFIG, 'global_test', 'url_custom') || '';
+		return TEST_URLS[mode] || TEST_URLS.google;
+	},
+
+	/* The rule of test.sh valid_test_url(). */
+	validTestUrl: function(v) {
+		return String(v || '').length <= 512 &&
+			/^https?:\/\/([A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+\])(:[0-9]{1,5})?([\/?#][A-Za-z0-9._~:\/?#@!$&()*+,;=%-]*)?$/.test(v || '');
+	},
+
+	/* Reason of a failed test: rpcd's error_kind as a translated sentence,
+	 * curl's own message (error_detail) appended as is. */
 	testError: function(r) {
 		const d = r.error_detail || '';
 		const withDetail = function(s) { return d ? s + ' (' + d + ')' : s; };
 		switch (r.error_kind) {
 		case 'no_instance':
-			return _('The temporary sing-box instance for this server did not start (%s). Run Check config for details.').format(d || _('no SOCKS listener'));
+			return withDetail(_('The temporary sing-box instance for this server did not start. Run Check config for details.'));
 		case 'timeout':
 			return _('Connection timeout (%s).').format(d || _('no response within 5 s'));
+		case 'dns':
+			return _('The server name could not be resolved.');
 		case 'tls':
 			return withDetail(_('TLS handshake through the server connection failed: the server is unreachable, rejected the connection, or the test site is blocked behind it.'));
 		case 'no_answer':
 			return withDetail(_('No answer through the server connection: the server is unreachable or rejected the connection.'));
 		case 'probe':
 			return _('Probe failed (HTTP %s).').format(r.http_code || _('none', 'no value'));
+		case 'invalid':
+			return _('sing-box rejected the settings of this server. Run Check config for details.');
+		case 'unsupported':
+			return _('This server cannot be tested with sing-box (unsupported protocol or transport).');
+		case 'url':
+			return _('The custom test URL is invalid.');
 		case 'busy':
 			return _('Not tested: another Easy VLESS operation (start, stop or configuration check) did not finish in time. Test again.');
 		case 'unknown_node':
@@ -982,14 +1018,14 @@ return baseclass.extend({
 	},
 
 	/*
-	 * Tests run on the router (0.8.0, rpcd "test" -> test.sh queue): one
-	 * test at a time, a server that is already queued or being tested is not
-	 * queued again, and the last result of every server stays on the router
-	 * (tmpfs), so it is still there after changing the page. testState is
-	 * the last "state" answer; views register with onTestUpdate() and are
-	 * called after every refresh. While tests run, the state is polled.
+	 * Tests run on the router (rpcd "test" -> test.sh queue) in small batches;
+	 * a server that is already queued or being tested is not queued again, and
+	 * the last result of every server stays on the router (tmpfs), so it is
+	 * still there after changing the page. testState is the last "state"
+	 * answer; views register with onTestUpdate() and are called after every
+	 * refresh. While tests run, the state is polled.
 	 */
-	testState: { results: {}, queue: [], current: null, running: false, total: 0, done: 0 },
+	testState: { results: {}, queue: [], current: [], running: false, total: 0, done: 0 },
 	testSkew: 0,            /* browser clock - router clock, seconds */
 	testListeners: [],
 	testWaiters: 0,
@@ -1004,15 +1040,15 @@ return baseclass.extend({
 			return this.testState;
 		const results = {};
 		st.results.forEach(function(e) {
-			if (e && e.node && e.result && e.result.kind)
-				(results[e.node] = results[e.node] || {})[e.result.kind] = e.result;
+			if (e && e.node && e.result)
+				results[e.node] = e.result;
 		});
 		if (st.now)
 			this.testSkew = Date.now() / 1000 - st.now;
 		this.testState = {
 			results: results,
 			queue: L.toArray(st.queue),
-			current: st.current || null,
+			current: (st.current && L.toArray(st.current.nodes)) || [],
 			running: !!st.running,
 			total: +st.total || 0,
 			done: +st.done || 0,
@@ -1033,16 +1069,15 @@ return baseclass.extend({
 	},
 
 	refreshTests: function() {
-		return safe(callTest('state', '', '')).then(L.bind(this.setTestState, this));
+		return safe(callTest('state', '')).then(L.bind(this.setTestState, this));
 	},
 
-	/* Queue tests of these servers (kind 'server' = Server Test, 'url' =
-	 * URL Test); resolves with the new state. */
-	queueTests: function(kind, ids) {
+	/* Queue tests of these servers; resolves with the new state. */
+	queueTests: function(ids) {
 		ids = L.toArray(ids).filter(L.bind(this.isServer, this));
 		if (!ids.length)
 			return Promise.resolve(this.testState);
-		return safe(callTest('add', kind, ids.join(' '))).then(L.bind(function(st) {
+		return safe(callTest('add', ids.join(' '))).then(L.bind(function(st) {
 			if (st.rpc_error)
 				this.notify(_('The test could not be started: %s').format(st.error), 'error');
 			return this.setTestState(st);
@@ -1050,52 +1085,52 @@ return baseclass.extend({
 	},
 
 	cancelTests: function() {
-		return safe(callTest('cancel', '', '')).then(L.bind(this.setTestState, this));
+		return safe(callTest('cancel', '')).then(L.bind(this.setTestState, this));
 	},
 
 	clearTestResults: function(ids) {
-		return safe(callTest('clear', '', L.toArray(ids).join(' '))).then(L.bind(this.setTestState, this));
+		return safe(callTest('clear', L.toArray(ids).join(' '))).then(L.bind(this.setTestState, this));
 	},
 
-	/* State of one server for one test kind:
+	/* State of one server:
 	 *   { state: 'testing' | 'queued' | 'passed' | 'failed' | 'none', result }
 	 * result = the last finished test (also while a new one is queued or
 	 * running); a result made for another address or port (the server was
 	 * edited since) does not count. */
-	testInfo: function(sid, kind) {
+	testInfo: function(sid) {
 		const st = this.testState;
-		let r = (st.results[sid] || {})[kind] || null;
+		let r = st.results[sid] || null;
 		if (r && (String(r.address || '') != String(uci.get(CONFIG, sid, 'address') || '') ||
 		          String(r.port || '') != String(uci.get(CONFIG, sid, 'port') || '')))
 			r = null;
 		let state = r ? (r.ok ? 'passed' : 'failed') : 'none';
-		if (st.current && st.current.node == sid && st.current.kind == kind)
+		if (st.current.indexOf(sid) > -1)
 			state = 'testing';
-		else if (st.queue.some(function(q) { return q.node == sid && q.kind == kind; }))
+		else if (st.queue.some(function(q) { return q.node == sid; }))
 			state = 'queued';
 		return { state: state, result: r };
 	},
 
-	testBusy: function(sid, kind) {
-		const s = this.testInfo(sid, kind).state;
+	testBusy: function(sid) {
+		const s = this.testInfo(sid).state;
 		return s == 'testing' || s == 'queued';
 	},
 
 	/* Queue one test and wait for its result: resolves with the result
 	 * object (ok, delay, http_code, error...). A test of this server that is
 	 * already queued or running is waited for, not started again. */
-	runTest: function(sid, kind) {
+	serverTest: function(sid) {
 		const self = this;
 		const t0 = (Date.now() / 1000) - this.testSkew - 2;
 		this.testWaiters++;
 		const done = function(r) { self.testWaiters--; return r; };
-		return this.queueTests(kind, [ sid ]).then(function() {
+		return this.queueTests([ sid ]).then(function() {
 			return new Promise(function(resolve) {
 				const check = function() {
-					const info = self.testInfo(sid, kind);
+					const info = self.testInfo(sid);
 					if (info.state == 'testing' || info.state == 'queued')
 						return false;
-					const r = (self.testState.results[sid] || {})[kind];
+					const r = self.testState.results[sid];
 					if (r && r.time >= t0)
 						resolve(r);
 					else
@@ -1112,19 +1147,6 @@ return baseclass.extend({
 				self.scheduleTestPoll();
 			});
 		}).then(done, function(e) { done(); throw e; });
-	},
-
-	/* Real per-server test: temporary sing-box instance with the server's
-	 * VLESS outbound + HTTPS request to https://www.gstatic.com/generate_204. */
-	serverTest: function(sid) {
-		return this.runTest(sid, 'server');
-	},
-
-	/* Per-node URL Test: same temporary-instance mechanism as the Server
-	 * Test, but against the URL Test default https://x.com (any HTTP answer
-	 * counts, like sing-box's urltest). */
-	nodeUrlTest: function(sid) {
-		return this.runTest(sid, 'url');
 	},
 
 	/* "just now", "5 min ago" ... of a router timestamp. */
@@ -1149,12 +1171,11 @@ return baseclass.extend({
 	},
 
 	/* Test state of one server as a compact cell: Testing… / Queued /
-	 * <latency> Passed / Failed (reason as tooltip) / Not tested; the last
-	 * result stays visible (dimmed) while a new test is queued or running. */
-	testCell: function(sid, kind, withTime) {
-		const info = this.testInfo(sid, kind);
+	 * <latency> / Timeout or Failed (the reason as tooltip) / Not tested; the
+	 * last result stays visible (dimmed) while a new test is queued or runs. */
+	testCell: function(sid, withTime) {
+		const info = this.testInfo(sid);
 		const r = info.result;
-		const small = function(t) { return E('small', { 'style': 'opacity:.75' }, t); };
 		let main = null;
 		if (info.state == 'testing')
 			main = E('span', { 'class': 'ev-testing', 'style': 'white-space:nowrap' }, [ E('span', { 'class': 'spinning', 'style': 'display:inline-block;width:1em' }, ' '), ' ', _('Testing…') ]);
@@ -1163,10 +1184,10 @@ return baseclass.extend({
 		let last = null;
 		if (r && r.ok)
 			last = E('span', { 'title': '%s → HTTP %s'.format(r.url || '', r.http_code || '') },
-				[ this.badge(_('%d ms').format(r.delay), this.latencyKind(r.delay)), ' ', small(_('Passed')) ]);
+				this.badge(_('%d ms').format(r.delay), this.latencyKind(r.delay)));
 		else if (r)
-			last = E('span', { 'title': this.testError(r) },
-				[ this.badge(_('Failed'), 'bad'), ' ', small(this.shorten(this.testError(r), 48)) ]);
+			last = E('span', { 'title': this.testError(r), 'style': 'cursor:help' },
+				this.badge(r.error_kind == 'timeout' ? _('Timeout') : _('Failed'), 'bad'));
 		const parts = [];
 		if (main)
 			parts.push(main);
@@ -1175,8 +1196,98 @@ return baseclass.extend({
 		if (!main && !last)
 			parts.push(E('span', { 'style': 'opacity:.6' }, _('Not tested')));
 		if (withTime && r && r.time && !main)
-			parts.push(E('div', {}, small(this.agoText(r.time))));
+			parts.push(E('div', {}, E('small', { 'style': 'opacity:.75' }, this.agoText(r.time))));
 		return E('span', { 'data-test-state': info.state }, parts);
+	},
+
+	/* ---------- favorites ---------- */
+
+	isFavorite: function(sid) {
+		return uci.get(CONFIG, sid, 'favorite') == '1';
+	},
+
+	/* Mark or unmark a server (one option in UCI; nothing is restarted).
+	 * Resolves true when the router stored it. */
+	setFavorite: function(sid, on) {
+		return safe(callNodes('favorite', sid, on ? '1' : '0')).then(L.bind(function(res) {
+			if (!res.ok) {
+				this.notify(res.error == 'busy'
+					? _('A subscription update is running; try again when it has finished.')
+					: _('The favorite could not be saved (%s).').format(res.error || '?'), 'warning');
+				return false;
+			}
+			uci.unload(CONFIG);
+			return uci.load(CONFIG).then(function() { return true; });
+		}, this));
+	},
+
+	/* ---------- Automatic Failover ---------- */
+
+	failoverStateText: function(res) {
+		if (!res || !res.ok)
+			return { text: _('unknown'), kind: 'idle' };
+		if (!res.enabled)
+			return { text: _('off', 'feature state'), kind: 'idle' };
+		if (!res.service_enabled)
+			return { text: _('waiting: Easy VLESS is stopped'), kind: 'idle' };
+		if (!res.running)
+			return { text: _('not running'), kind: 'bad' };
+		switch (res.status && res.status.state) {
+		case 'ok': return { text: _('monitoring'), kind: 'ok' };
+		case 'degraded': return { text: _('check failed, watching'), kind: 'warn' };
+		case 'confirming': return { text: _('problem confirmed, waiting before the switch'), kind: 'warn' };
+		case 'cooldown': return { text: _('slow, waiting for the cooldown'), kind: 'warn' };
+		case 'no_candidates': return { text: _('no suitable favorite, keeping the server'), kind: 'bad' };
+		case 'no_favorites': return { text: _('no favorite servers: mark servers with ♥'), kind: 'warn' };
+		case 'paused': return { text: _('paused: a server that is not a favorite was selected'), kind: 'warn' };
+		case 'not_applicable': return { text: _('not applicable: Default is not a single server'), kind: 'idle' };
+		case 'stopped': return { text: _('waiting: Easy VLESS is not running'), kind: 'idle' };
+		}
+		return { text: _('starting'), kind: 'idle' };
+	},
+
+	failoverReason: function(reason) {
+		switch (reason) {
+		case 'unavailable': return _('Server unavailable');
+		case 'latency': return _('Latency threshold exceeded');
+		case 'restored': return _('Connection restored');
+		case 'no_candidates': return _('No available candidates');
+		case 'manual': return _('Manual selection');
+		case 'switch_failed': return _('Switch failed');
+		case 'removed': return _('The server was removed');
+		case 'not_favorite': return _('The server is not a favorite');
+		}
+		return reason || '-';
+	},
+
+	failoverResult: function(result) {
+		switch (result) {
+		case 'switched': return _('switched');
+		case 'selected': return _('selected by you');
+		case 'kept': return _('server kept');
+		}
+		return result || '-';
+	},
+
+	/* State, server in use, last latency, last check, last switch: rows of a
+	 * two column table (Main and Node List). */
+	failoverRows: function(res) {
+		const st = (res && res.status) || {};
+		const last = st.last || {};
+		const state = this.failoverStateText(res);
+		const rows = [ [ _('Automatic Failover'), this.badge(state.text, state.kind) ] ];
+		if (!res || !res.ok || !res.enabled)
+			return rows;
+		const current = res.current ? this.label(res.current) : '-';
+		const lastSwitch = L.toArray(res.events).filter(function(e) { return e.result == 'switched'; }).pop();
+		rows.push([ _('Current server'), current ]);
+		rows.push([ _('Last latency'), last.ok ? _('%d ms').format(last.delay) : (last.time ? _('failed') : '-') ]);
+		rows.push([ _('Last check'), last.time ? this.agoText(last.time) : '-' ]);
+		rows.push([ _('Last automatic switch'), lastSwitch
+			? '%s → %s: %s, %s'.format(lastSwitch.from_name || lastSwitch.from, lastSwitch.to_name || lastSwitch.to,
+				this.failoverReason(lastSwitch.reason), this.agoText(lastSwitch.time))
+			: _('none yet') ]);
+		return rows;
 	},
 
 	/* ---------- subscriptions ---------- */
@@ -1313,9 +1424,9 @@ return baseclass.extend({
 
 	/* ---------- Node List sorting ---------- */
 
-	/* Sort record of a server: name, UCI position, last Server Test result. */
+	/* Sort record of a server: name, UCI position, last test result. */
 	sortRecord: function(sid, order) {
-		const r = this.testInfo(sid, 'server').result;
+		const r = this.testInfo(sid).result;
 		return {
 			id: sid,
 			name: uci.get(CONFIG, sid, 'remarks') || sid,

@@ -46,6 +46,28 @@ if ! uci -q get easy_vless.main_router >/dev/null; then
 	uci -q set easy_vless.main_router.protocol='_shunt'
 	uci -q set easy_vless.main_router.default_node='_direct'
 fi
+# 1.3.0: the server test URL (a custom URL_TEST_URL of an older configuration
+# is kept) and Automatic Failover, off until the user enables it
+if ! uci -q get easy_vless.global_test >/dev/null; then
+	url=$(uci -q get easy_vless.@global_other[0].url_test_url)
+	uci -q set easy_vless.global_test=global_test
+	case "$url" in
+		""|https://www.gstatic.com/generate_204) uci -q set easy_vless.global_test.url_mode='google' ;;
+		*)
+			uci -q set easy_vless.global_test.url_mode='custom'
+			uci -q set easy_vless.global_test.url_custom="$url"
+		;;
+	esac
+fi
+if ! uci -q get easy_vless.failover >/dev/null; then
+	uci -q set easy_vless.failover=failover
+	uci -q set easy_vless.failover.enabled='0'
+	uci -q set easy_vless.failover.threshold='800'
+	uci -q set easy_vless.failover.interval='60'
+	uci -q set easy_vless.failover.reconnect_delay='10'
+	uci -q set easy_vless.failover.failures='2'
+	uci -q set easy_vless.failover.cooldown='60'
+fi
 uci -q commit easy_vless
 
 chmod +x /usr/share/easy_vless/*.sh

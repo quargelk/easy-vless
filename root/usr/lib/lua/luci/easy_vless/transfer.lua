@@ -257,7 +257,7 @@ local INTERNAL = { [".name"] = true, [".type"] = true, [".anonymous"] = true, ["
 local DROP = {
 	nodes = { add_mode = true, group = true },
 	rules = {},
-	subscriptions = { md5 = true, update_time = true, excluded_node = true },
+	subscriptions = { md5 = true, update_time = true, excluded_node = true, favorite_node = true },
 }
 
 local function special_target(t)
@@ -309,7 +309,7 @@ local ALLOWED = {
 		"ws_host", "ws_path", "ws_enableEarlyData", "ws_maxEarlyData", "ws_earlyDataHeaderName",
 		"grpc_serviceName", "grpc_mode", "httpupgrade_host", "httpupgrade_path",
 		"tcp_guise", "tcp_guise_http_host", "tcp_guise_http_path", "http_host", "http_path",
-		"xhttp_host", "xhttp_path", "xhttp_mode", "tcp_fast_open", "domain_strategy" }),
+		"xhttp_host", "xhttp_path", "xhttp_mode", "tcp_fast_open", "domain_strategy", "favorite" }),
 	rules = set({ "remarks", "network", "port", "source", "sourcePort", "protocol", "inbound",
 		"domain_list", "ip_list", "domain_resource" }),
 	subscriptions = set({ "remark", "url", "user_agent", "hwid", "update_connected", "auto_update", "auto_update_interval",
@@ -382,7 +382,7 @@ function VALIDATE.nodes(o)
 		if o.password ~= nil then return "password" end
 	end
 	if o.transport and not set({ "tcp", "raw", "ws", "grpc", "httpupgrade", "xhttp", "http", "mkcp", "quic" })[o.transport] then return "transport" end
-	for _, k in ipairs({ "tls", "reality", "utls", "tls_allowInsecure" }) do
+	for _, k in ipairs({ "tls", "reality", "utls", "tls_allowInsecure", "favorite" }) do
 		if o[k] ~= nil and o[k] ~= "0" and o[k] ~= "1" then return k end
 	end
 	return nil

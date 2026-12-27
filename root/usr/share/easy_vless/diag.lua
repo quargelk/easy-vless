@@ -164,9 +164,20 @@ end
 
 -- ---------------------------------------------------------------- names for the user
 
+-- The server of Main Router -> Default (or the main server): the one
+-- Automatic Failover has selected.
+local function default_server()
+	local node = api.uci_get_c("@global[0]", "node")
+	if node and api.uci_get_c(node, "protocol") == "_shunt" then
+		node = api.uci_get_c(node, "default_node")
+	end
+	return node
+end
+
 local function name_target(t)
 	if type(t) ~= "table" then return t end
 	if t.kind == "server" then
+		if t.failover then t.id = default_server() or t.id end
 		t.name = node_name(t.id)
 	elseif t.kind == "group" then
 		t.name = node_name(t.id)
@@ -472,7 +483,7 @@ local function selected_node(all)
 		return { kind = "group", id = id, name = n.remarks, members = members }
 	end
 	local res = { kind = "server", id = id, name = n.remarks, protocol = n.protocol }
-	local last = jsonc.parse(readfile(TEST_DIR .. "/r/" .. id .. ".server.json") or "")
+	local last = jsonc.parse(readfile(TEST_DIR .. "/r/" .. id .. ".json") or "")
 	-- a result made for another address (the server was edited) does not count
 	if type(last) == "table" and last.address == n.address and tostring(last.port) == tostring(n.port) then
 		res.test = { ok = last.ok and true or false, delay = last.delay, error_kind = last.error_kind, error = last.error,

@@ -1245,6 +1245,18 @@ local function truncate_nodes(group)
 			end
 		end
 	end
+	-- 1.3.0: the favorites among them are marked again when their
+	-- subscription brings them back (nodes.lua carry_favorites)
+	uci_foreach("subscribe_list", function(o)
+		local memory
+		uci_foreach("nodes", function(node)
+			if node.favorite == "1" and node.add_mode == "2" and (node.group or ""):lower() == (o.remark or ""):lower()
+				and ((not group) or group:lower() == (node.group or ""):lower()) then
+				memory = node_state.exclude(memory or o.favorite_node, node)
+			end
+		end)
+		if memory then uci_set(o['.name'], "favorite_node", memory) end
+	end)
 	uci_foreach("nodes", function(node)
 		if node.add_mode == "2" then
 			if (not group) or (group:lower() == (node.group or ""):lower()) then
@@ -1424,11 +1436,22 @@ local function update_node(manual)
 		-- imported again; a node that was already there keeps its section id
 		-- (matched by identity, not by its position or name), so the main
 		-- node, rule targets and URL Test groups keep pointing to it.
-		local keep_ids = {}
+		local keep_ids, favorites = {}, {}
 		if manual == 0 and sub_cfg then
 			local excluded, stats
+			local before = existing[remark:lower()]
 			list, excluded = node_state.filter_excluded(list, sub_cfg.excluded_node)
-			keep_ids, stats = node_state.merge(existing[remark:lower()], list)
+			keep_ids, stats = node_state.merge(before, list)
+			-- 1.3.0: favorites follow their servers through the update
+			local memory
+			favorites, memory = node_state.carry_favorites(before, list, keep_ids, sub_cfg.favorite_node)
+			if sub_cfg[".name"] then
+				if #memory > 0 then
+					uci_set(sub_cfg[".name"], "favorite_node", memory)
+				else
+					uci_del(sub_cfg[".name"], "favorite_node")
+				end
+			end
 			existing[remark:lower()] = nil
 			stats.excluded = excluded
 			if sub_cfg[".name"] then sub_stats[sub_cfg[".name"]] = stats end
@@ -1462,6 +1485,7 @@ local function update_node(manual)
 		end
 		for i, vv in ipairs(list) do
 			local cfgid = uci:section(c_config, "nodes", keep_ids[i] or api.gen_random_char())
+			if favorites[i] then uci_set(cfgid, "favorite", "1") end
 			for kkk, vvv in pairs(vv) do
 				if type(vvv) == "table" and next(vvv) ~= nil then
 					uci_set(cfgid, kkk, vvv)

@@ -161,7 +161,7 @@ check('"DNS used" ok: the server and its route are shown',
 /* failing checks say what to do */
 [ 'table_missing', 'policy_rule_missing', 'redirect_rule_missing', 'lan_jump_missing', 'upstream_unreachable', 'dns_not_forwarded', 'enabled_not_running', 'dangling', 'internet_failed' ].forEach(function(c) {
 	const t = view.checkText(Object.assign({ code: c, which: 'remote', via: 'Finland', through: 'proxy' }, sample));
-	check('"' + c + '" explains what to do', /Restart|Check|check|run Server Test|Turn on|Save & Apply|Choose|See the log/.test(t));
+	check('"' + c + '" explains what to do', /Restart|Check|check|test that server|Test the server|Turn on|Save & Apply|Choose|See the log/.test(t));
 });
 
 /* summary line of a panel item */

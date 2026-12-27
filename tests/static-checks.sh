@@ -70,7 +70,8 @@ KEYS = ["Latency", "Test All", "Testing…", "Queued", "Passed", "Not tested", "
         "Sort:", "List order", "Last test", "Test result", "Search servers…", "Updating…",
         "%d nodes received", "No supported node in the answer", "existing nodes kept",
         "Auto (curl, then HAPP if needed)", "Subscription link", "VLESS link", "Load subscription",
-        "Repeat URL Test", "Subscription options"]
+        "Subscription options",
+        "Automatic Failover", "Latency Threshold (ms)", "Test address", "Custom URL", "♥ first"]
 pot = open("luci/po/templates/easy-vless.pot", encoding="utf-8").read()
 bad = [k for k in KEYS if ('msgid %s' % json.dumps(k, ensure_ascii=False)) not in pot]
 for po in glob.glob("luci/po/*/easy-vless.po"):
@@ -174,6 +175,10 @@ if out=$(sh tests/shell-safety-test.sh 2>&1); then ok "$(echo "$out" | tail -n 1
 if out=$(node tests/html-safety-test.js 2>&1); then ok "$(echo "$out" | tail -n 1 | tr -d '=')"; else bad "HTML safety test"; echo "$out" | grep -v '^PASS'; fi
 # Maintenance page: a text for every refusal of backup / import / update
 if out=$(node tests/maintenance-view-test.js 2>&1); then ok "$(echo "$out" | tail -n 1 | tr -d '=')"; else bad "Maintenance view test"; echo "$out" | grep -v '^PASS'; fi
+# Automatic Failover (failover_logic.lua): when and to which favorite to switch
+LUA51=$(command -v lua5.1 || command -v lua || true)
+if [ -z "$LUA51" ]; then bad "no lua5.1/lua available for tests/failover-test.lua"
+elif out=$("$LUA51" tests/failover-test.lua 2>&1); then ok "$(echo "$out" | tail -n 1 | tr -d '=')"; else bad "failover test"; echo "$out" | grep -v '^PASS'; fi
 # node list state (nodes.lua): deleted subscription nodes, update merge, Delete all nodes
 LUA51=$(command -v lua5.1 || command -v lua || true)
 if [ -z "$LUA51" ]; then bad "no lua5.1/lua available for tests/nodes-test.lua"
@@ -215,11 +220,11 @@ else
 	bad "install.sh EV_MIN_DATE '${MD}' is not a valid past date"
 fi
 grep -qF "releases/download/${IT}/install.sh" scripts/install.sh && ok "install.sh header URL uses ${IT}" || bad "install.sh header URL does not use ${IT}"
-# README: release URLs and package file names of this version only
-# The README may already describe the next release (its code is merged after it
-# was checked on a router); never an older one.
+# The README describes a published release. The code of a branch may be ahead of
+# it (a release that is being prepared) or behind it (its code is not merged
+# yet); the README must then be consistent in itself.
 DV=$(sed -n 's/.*\*\*Текущая версия: \([0-9][0-9.]*-r[0-9]*\)\*\*.*/\1/p' README.md | head -n 1)
-if [ -n "$DV" ] && [ "$DV" != "$IV" ] && [ "$(printf '%s\n%s\n' "$DV" "$IV" | sort -V | tail -n 1)" = "$DV" ]; then
+if [ -n "$DV" ] && [ "$DV" != "$IV" ]; then
 	echo "NOTE: README.md describes ${DV}, the code in this branch is ${IV}"
 else
 	DV=$IV

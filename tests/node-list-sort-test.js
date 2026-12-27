@@ -6,6 +6,8 @@
  *
  *   node tests/node-list-sort-test.js      (static checks, CI "checks" job)
  *
+ * Also: the test address of config global_test and its validation.
+ *
  * Covered: testInfo (passed / failed / not tested / testing / queued, a
  * result of another address is not used), compareNodes / sortRecords (by
  * latency: failed and untested never count as "0 ms" and come after the
@@ -65,33 +67,31 @@ server('f', 'Foxtrot', '192.0.2.6', 443);
 server('g', 'Golf 10', '192.0.2.7', 443);
 server('h', 'Golf 9', '192.0.2.8', 443);
 
-const res = function(node, kind, ok, delay, time, address) {
-	return { node: node, result: { kind: kind, ok: ok, delay: delay, time: time, address: address || UCI[node].address, port: UCI[node].port, error_kind: ok ? undefined : 'timeout' } };
+const res = function(node, ok, delay, time, address) {
+	return { node: node, result: { ok: ok, delay: delay, time: time, address: address || UCI[node].address, port: UCI[node].port, error_kind: ok ? undefined : 'timeout' } };
 };
 ev.setTestState({
 	ok: true, now: 1000, running: true, total: 3, done: 1,
-	current: { kind: 'server', node: 'e', since: 990 },
-	queue: [ { kind: 'server', node: 'f' } ],
+	current: { since: 990, nodes: [ 'e' ] },
+	queue: [ { node: 'f' } ],
 	results: [
-		res('a', 'server', true, 350, 900),
-		res('b', 'server', true, 120, 950),
-		res('c', 'server', false, 0, 980),
-		res('d', 'server', true, 120, 800),
-		res('e', 'server', true, 40, 700),
-		res('g', 'server', true, 50, 600, '198.51.100.9'),   /* made for an older address */
-		res('a', 'url', false, 0, 990)
+		res('a', true, 350, 900),
+		res('b', true, 120, 950),
+		res('c', false, 0, 980),
+		res('d', true, 120, 800),
+		res('e', true, 40, 700),
+		res('g', true, 50, 600, '198.51.100.9')   /* made for an older address */
 	]
 });
 
 /* ---- test state of one server ---- */
-check('passed result: state passed', ev.testInfo('a', 'server').state == 'passed');
-check('failed result: state failed, the result is kept', ev.testInfo('c', 'server').state == 'failed' && ev.testInfo('c', 'server').result.ok === false);
-check('running test: state testing, the last result still available', ev.testInfo('e', 'server').state == 'testing' && ev.testInfo('e', 'server').result.delay == 40);
-check('queued test without a result: state queued', ev.testInfo('f', 'server').state == 'queued' && ev.testInfo('f', 'server').result == null);
-check('no result: state none (not tested)', ev.testInfo('h', 'server').state == 'none');
-check('result for another address (edited server): not used', ev.testInfo('g', 'server').state == 'none' && ev.testInfo('g', 'server').result == null);
-check('Server Test and URL Test are separate', ev.testInfo('a', 'url').state == 'failed' && ev.testInfo('a', 'server').state == 'passed');
-check('busy = testing or queued', ev.testBusy('e', 'server') && ev.testBusy('f', 'server') && !ev.testBusy('a', 'server'));
+check('passed result: state passed', ev.testInfo('a').state == 'passed');
+check('failed result: state failed, the result is kept', ev.testInfo('c').state == 'failed' && ev.testInfo('c').result.ok === false);
+check('running test: state testing, the last result still available', ev.testInfo('e').state == 'testing' && ev.testInfo('e').result.delay == 40);
+check('queued test without a result: state queued', ev.testInfo('f').state == 'queued' && ev.testInfo('f').result == null);
+check('no result: state none (not tested)', ev.testInfo('h').state == 'none');
+check('result for another address (edited server): not used', ev.testInfo('g').state == 'none' && ev.testInfo('g').result == null);
+check('busy = testing or queued', ev.testBusy('e') && ev.testBusy('f') && !ev.testBusy('a'));
 check('state of the whole run', ev.testState.running && ev.testState.total == 3 && ev.testState.done == 1);
 
 /* ---- sorting ---- */
@@ -117,12 +117,26 @@ check('equal name and latency: UCI order decides', ev.sortRecords(twins, 'latenc
 
 /* ---- a test finishes: sorting reflects the new result right away ---- */
 ev.setTestState({ ok: true, now: 1010, running: false, total: 3, done: 3, queue: [],
-	results: [ res('a', 'server', true, 350, 900), res('b', 'server', true, 120, 950), res('c', 'server', false, 0, 980),
-		res('d', 'server', true, 120, 800), res('e', 'server', true, 40, 700), res('f', 'server', true, 10, 1005) ] });
+	results: [ res('a', true, 350, 900), res('b', true, 120, 950), res('c', false, 0, 980),
+		res('d', true, 120, 800), res('e', true, 40, 700), res('f', true, 10, 1005) ] });
 const recs2 = ids.map(function(id, i) { return ev.sortRecord(id, i); });
 check('new result: Foxtrot (10 ms) sorts first', ev.sortRecords(recs2, 'latency')[0].id == 'f');
-check('finished run: nothing testing or queued', !ids.some(function(id) { return ev.testBusy(id, 'server'); }));
-check('an rpc error does not replace the known state', ev.setTestState({ rpc_error: true }).results.f.server.delay == 10);
+check('finished run: nothing testing or queued', !ids.some(function(id) { return ev.testBusy(id); }));
+check('an rpc error does not replace the known state', ev.setTestState({ rpc_error: true }).results.f.delay == 10);
+
+/* ---- the test address ---- */
+check('test address: Google by default', ev.testUrl() == 'https://www.gstatic.com/generate_204');
+UCI.global_test = { '.name': 'global_test', '.type': 'global_test', url_mode: 'cloudflare' };
+check('test address: Cloudflare', ev.testUrl() == 'https://cp.cloudflare.com/generate_204');
+UCI.global_test = { '.name': 'global_test', '.type': 'global_test', url_mode: 'custom', url_custom: 'http://example.com:8080/x?a=1' };
+check('test address: custom', ev.testUrl() == 'http://example.com:8080/x?a=1');
+[ 'https://example.com', 'http://192.0.2.1:8080/generate_204', 'https://[2001:db8::1]/' ].forEach(function(u) {
+	check('valid test URL: ' + u, ev.validTestUrl(u));
+});
+[ '', 'example.com', 'ftp://example.com/', 'https://exa mple.com/', "https://example.com/'; reboot #", 'https://example.com/$(id)`', 'https://user@example.com/',
+  'https://example.com/' + 'a'.repeat(600) ].forEach(function(u) {
+	check('invalid test URL rejected: ' + u.slice(0, 40), !ev.validTestUrl(u));
+});
 
 /* ---- failure reasons ---- */
 check('failure reason: translated text by error_kind', /timeout/i.test(ev.testError({ ok: false, error_kind: 'timeout' })));

@@ -9,8 +9,10 @@
 
 /*
  * Easy VLESS - Node List (PassWall2 "Node List" + "Node Subscribe" model).
- *   Servers: VLESS and Trojan nodes with Use / Test / URL (copy, QR) /
- *            Up / Down / Edit / Delete, Add server and Import URL.
+ *   Servers: VLESS and Trojan nodes with ♥ (favorite) / Use / Test / URL
+ *            (copy, QR) / Up / Down / Edit / Delete, Add server and Import URL.
+ *   Automatic Failover (failover.lua) between the favorites, and the address
+ *            the server tests open (global_test).
  *   URL Test: sing-box "urltest" groups (util_sing-box.lua
  *            gen_urltest_outbound) with live results from the Clash API of
  *            the running sing-box; default test URL https://x.com.
@@ -26,15 +28,16 @@ const E = ev.E;
 const CONFIG = ev.CONFIG;
 let liveGroups = null;      /* Clash API /proxies (groups with members) */
 let liveError = null;
+let failover = null;        /* last "failover_status" answer */
 let lastGroupTest = {};     /* member tag -> result of the last manual group test */
 let TEMPLATES = [];         /* prepared rule templates from the manifest ("Use") */
 
 /* Status = real usage (not "configured"): Active = the service is running
  * and this server is the main node / Default target; Selected = same, but the
  * service is stopped (ev.selectedNode); In active group / Used by = referenced elsewhere;
- * Inactive = not used. Below: the URL Test result and the source (manual or
- * the subscription the server came from). The Server Test result has its own
- * column (Latency). */
+ * Inactive = not used. Below: the source (manual or the subscription the
+ * server came from). The test result has its own column (Latency) - one
+ * latency per server. */
 function stateText(sid) {
 	const running = !!(ev.lastStatus && ev.lastStatus.running);
 	const target = ev.selectedNode();
@@ -50,12 +53,6 @@ function stateText(sid) {
 		usage = E('span', { 'style': 'opacity:.7' }, _('Inactive'));
 
 	const lines = [ usage ];
-	const u = ev.testInfo(sid, 'url');
-	const g = urltestLive(sid);
-	if (u.state != 'none')
-		lines.push(E('div', { 'style': 'font-size:90%' }, [ _('URL Test') + ': ', ev.testCell(sid, 'url') ]));
-	else if (g != null)
-		lines.push(E('div', { 'style': 'font-size:90%' }, [ _('URL Test') + ': ', g > 0 ? _('%d ms').format(g) : E('span', { 'style': 'color:#c62828' }, _('failed')) ]));
 	lines.push(E('div', { 'style': 'font-size:85%;opacity:.7' }, sourceText(sid)));
 	return E('div', {}, lines);
 }
@@ -105,21 +102,6 @@ function writeView(v) {
 	try { window.localStorage.setItem(VIEW_STORE, JSON.stringify(v)); } catch (e) {}
 }
 
-/* Last delay sing-box measured for this server in a running URL Test group
- * (https://x.com by default); 0 = failed, null = no data. */
-function urltestLive(sid) {
-	if (!liveGroups)
-		return null;
-	let best = null;
-	liveGroups.forEach(function(g) {
-		(g.members || []).forEach(function(m) {
-			if (m.id == sid && m.delay != null && (best == null || (m.delay > 0 && (best == 0 || m.delay < best))))
-				best = m.delay;
-		});
-	});
-	return best;
-}
-
 function groupDelayText(d, tested) {
 	if (d == null && tested && tested.error)
 		return E('span', { 'style': 'color:#c62828', 'title': tested.error }, _('failed'));
@@ -130,6 +112,14 @@ function groupDelayText(d, tested) {
 	return _('%d ms').format(d);
 }
 
+/* The look of a ♥ button for one state. */
+function setHeart(b, on) {
+	b.textContent = on ? '♥' : '♡';
+	b.classList.toggle('ev-fav', on);
+	b.setAttribute('aria-pressed', on ? 'true' : 'false');
+	b.title = on ? _('Favorite: used by Automatic Failover. Click to remove.') : _('Add to favorites (used by Automatic Failover)');
+}
+
 return view.extend({
 	load: function() {
 		return Promise.all([
@@ -138,7 +128,8 @@ return view.extend({
 			ev.callGroups(),
 			ev.refreshTests(),
 			ev.callSubscribe('state'),
-			ev.callResources()
+			ev.callResources(),
+			ev.callFailoverStatus()
 		]);
 	},
 
@@ -159,15 +150,14 @@ return view.extend({
 			let el = document.getElementById('ev-state-' + sid);
 			if (el) dom.content(el, stateText(sid));
 			el = document.getElementById('ev-lat-' + sid);
-			if (el) dom.content(el, ev.testCell(sid, 'server', true));
-			[ [ 'server', 'ev-btn-test-' ], [ 'url', 'ev-btn-urltest-' ] ].forEach(function(k) {
-				const b = document.getElementById(k[1] + sid);
-				if (!b)
-					return;
-				const busy = ev.testBusy(sid, k[0]);
-				b.disabled = busy;
-				b.classList.toggle('ev-busy', busy);
-			});
+			if (el) dom.content(el, ev.testCell(sid, true));
+			const b = document.getElementById('ev-btn-test-' + sid);
+			if (b) {
+				b.disabled = ev.testBusy(sid);
+				b.classList.toggle('ev-busy', b.disabled);
+			}
+			const h = document.getElementById('ev-fav-' + sid);
+			if (h) setHeart(h, ev.isFavorite(sid));
 		});
 		const box = document.getElementById('ev-urltest-results');
 		if (box)
@@ -182,7 +172,7 @@ return view.extend({
 		if (!box)
 			return;
 		const st = ev.testState;
-		const pending = st.queue.length + (st.current ? 1 : 0);
+		const pending = st.queue.length + st.current.length;
 		if (st.running && pending) {
 			const total = Math.max(st.total, st.done + pending);
 			dom.content(box, [
@@ -190,13 +180,13 @@ return view.extend({
 					E('span', { 'class': 'spinning', 'style': 'display:inline-block;width:1em' }, ' '), ' ',
 					_('Testing… %d of %d').format(Math.min(st.done + 1, total), total) ]),
 				' ',
-				E('button', { 'class': 'btn cbi-button cbi-button-reset', 'id': 'ev-testall-cancel', 'title': _('Drop the queued tests; the running test finishes'),
+				E('button', { 'class': 'btn cbi-button cbi-button-reset', 'id': 'ev-testall-cancel', 'title': _('Drop the queued tests; the running tests finish'),
 					'click': ui.createHandlerFn(this, 'handleCancelTests') }, _('Cancel'))
 			]);
 		}
 		else {
 			dom.content(box, E('button', { 'class': 'btn cbi-button cbi-button-action', 'id': 'ev-testall-btn',
-				'title': _('Server Test of every server, one after another'),
+				'title': _('Test every server (a few at a time)'),
 				'click': ui.createHandlerFn(this, 'handleTestAll') }, _('Test All')));
 		}
 	},
@@ -224,9 +214,11 @@ return view.extend({
 		});
 		let shown = 0;
 		recs.forEach(function(r) {
-			const info = ev.testInfo(r.id, 'server');
+			const info = ev.testInfo(r.id);
 			let ok = !q || r.tr.textContent.toLowerCase().indexOf(q) >= 0;
-			if (ok && v.status && v.status != 'all')
+			if (ok && v.status == 'favorite')
+				ok = ev.isFavorite(r.id);
+			else if (ok && v.status && v.status != 'all')
 				ok = (v.status == 'testing') ? (info.state == 'testing' || info.state == 'queued') : (r.state == v.status);
 			if (ok && v.source && v.source != 'all')
 				ok = sourceKey(r.id) == v.source;
@@ -235,8 +227,12 @@ return view.extend({
 		});
 		const mode = v.sort || 'default';
 		const parent = rows[0].parentNode;
-		ev.sortRecords(recs, mode).forEach(function(r) { parent.appendChild(r.tr); });
-		parent.classList.toggle('ev-sorted', mode != 'default');
+		let sorted = ev.sortRecords(recs, mode);
+		if (v.favFirst)
+			sorted = sorted.filter(function(r) { return ev.isFavorite(r.id); })
+				.concat(sorted.filter(function(r) { return !ev.isFavorite(r.id); }));
+		sorted.forEach(function(r) { parent.appendChild(r.tr); });
+		parent.classList.toggle('ev-sorted', mode != 'default' || !!v.favFirst);
 		const cnt = document.getElementById('ev-shown');
 		if (cnt)
 			cnt.textContent = (shown < rows.length) ? _('%d of %d servers shown').format(shown, rows.length) : _('%d servers').format(rows.length);
@@ -244,7 +240,7 @@ return view.extend({
 
 	setView: function(key, value) {
 		this.viewState[key] = value;
-		writeView({ sort: this.viewState.sort, status: this.viewState.status, source: this.viewState.source });
+		writeView({ sort: this.viewState.sort, status: this.viewState.status, source: this.viewState.source, favFirst: this.viewState.favFirst });
 		this.applyView();
 	},
 
@@ -279,24 +275,103 @@ return view.extend({
 	 * that is already queued or being tested changes nothing, the button
 	 * shows "Testing…" until the result is there. */
 	handleTest: function(sid) {
-		if (ev.testBusy(sid, 'server'))
+		if (ev.testBusy(sid))
 			return Promise.resolve();
-		return ev.queueTests('server', [ sid ]);
+		return ev.queueTests([ sid ]);
 	},
 
-	handleUrlTest: function(sid) {
-		if (ev.testBusy(sid, 'url'))
-			return Promise.resolve();
-		return ev.queueTests('url', [ sid ]);
-	},
-
-	/* Test All: Server Test of every server, one after another (the router
-	 * never runs more than one temporary sing-box instance for tests). */
+	/* Test All: every server; the router tests a few at a time. */
 	handleTestAll: function() {
 		const ids = ev.servers().map(function(s) { return s['.name']; });
 		if (!ids.length)
 			return Promise.resolve();
-		return ev.queueTests('server', ids);
+		return ev.queueTests(ids);
+	},
+
+	/* ♥: one click, stored at once, nothing restarts. */
+	handleFavorite: function(sid) {
+		return ev.setFavorite(sid, !ev.isFavorite(sid)).then(L.bind(function(ok) {
+			if (!ok)
+				return;
+			this.refreshRows();
+			return this.refreshFailover();
+		}, this));
+	},
+
+	/* ---------- Automatic Failover ---------- */
+
+	refreshFailover: function() {
+		return ev.callFailoverStatus().then(L.bind(function(res) {
+			failover = res;
+			const st = document.getElementById('ev-failover-status');
+			if (st)
+				dom.content(st, this.renderFailoverStatus());
+			const log = document.getElementById('ev-failover-log');
+			if (log)
+				dom.content(log, this.renderFailoverLog());
+			const rules = document.getElementById('ev-failover-rules');
+			if (rules)
+				dom.content(rules, this.renderFailoverRules());
+		}, this));
+	},
+
+	renderFailoverStatus: function() {
+		const rows = ev.failoverRows(failover);
+		const paused = failover && failover.status && failover.status.state == 'paused';
+		return E('div', {}, [
+			E('table', { 'class': 'table ev-kv' }, rows.map(function(r) {
+				return E('tr', { 'class': 'tr' }, [ E('td', { 'class': 'td' }, r[0]), E('td', { 'class': 'td' }, r[1]) ]);
+			})),
+			paused ? E('button', { 'class': 'btn cbi-button cbi-button-apply', 'click': ui.createHandlerFn(this, function() {
+				return ev.callFailover('resume').then(L.bind(this.refreshFailover, this));
+			}) }, _('Resume automatic switching')) : ''
+		]);
+	},
+
+	renderFailoverLog: function() {
+		const events = L.toArray(failover && failover.events).slice(-15).reverse();
+		if (!events.length)
+			return E('em', {}, _('No events since the router started.'));
+		const name = function(id, stored) { return id ? (uci.get(CONFIG, id, 'remarks') || stored || id) : '-'; };
+		const titles = [ _('Time'), _('Reason'), _('Result'), _('From', 'previous server'), _('To', 'new server'), _('Latency') ];
+		return E('table', { 'class': 'table ev-log' }, [
+			E('tr', { 'class': 'tr table-titles' }, titles.map(function(t) { return E('th', { 'class': 'th' }, t); }))
+		].concat(events.map(function(e) {
+			return E('tr', { 'class': 'tr' }, [
+				ev.agoText(e.time), ev.failoverReason(e.reason), ev.failoverResult(e.result) + (e.error ? ': ' + e.error : ''),
+				name(e.from, e.from_name), name(e.to, e.to_name), e.delay ? _('%d ms').format(e.delay) : '-'
+			].map(function(v, i) { return E('td', { 'class': 'td', 'data-title': titles[i] }, v); }));
+		})));
+	},
+
+	/* Failover switches Main Router → Default only. Say which rules have a
+	 * server of their own, and offer to let those that use the same server
+	 * as Default follow it. */
+	renderFailoverRules: function() {
+		if (!ev.shuntEnabled())
+			return '';
+		const def = uci.get(CONFIG, ev.ROUTER, 'default_node') || '_direct';
+		const own = ev.rules().filter(function(r) {
+			const t = uci.get(CONFIG, ev.ROUTER, r['.name']);
+			return t && ev.isServer(t);
+		});
+		if (!own.length)
+			return '';
+		const same = own.filter(function(r) { return uci.get(CONFIG, ev.ROUTER, r['.name']) == def; });
+		return E('div', { 'class': 'alert-message warning' }, [
+			E('p', {}, _('Automatic Failover switches only Main Router → Default. These rules have a server of their own and are not switched: %s.').format(own.map(function(r) {
+				return (r.remarks || r['.name']) + ' → ' + ev.label(uci.get(CONFIG, ev.ROUTER, r['.name']));
+			}).join('; '))),
+			same.length ? E('button', { 'class': 'btn cbi-button cbi-button-apply', 'click': ui.createHandlerFn(this, 'handleFollowDefault', same.map(function(r) { return r['.name']; })) },
+				_('Let %d rule(s) with the Default server follow “Default target”').format(same.length)) : ''
+		]);
+	},
+
+	handleFollowDefault: function(rules) {
+		return ev.exclusive(_('Save'), L.bind(function() {
+			rules.forEach(function(id) { uci.set(CONFIG, ev.ROUTER, id, '_default'); });
+			return ev.applyIfRunning(this.map).then(L.bind(this.refreshFailover, this));
+		}, this));
 	},
 
 	handleCancelTests: function() {
@@ -660,6 +735,7 @@ return view.extend({
 		const status = data[1] || {};
 		this.setGroups(data[2]);
 		ev.setSubState(data[4]);
+		failover = data[6];
 		TEMPLATES = (data[5] && data[5].ok) ? L.toArray(data[5].rule_templates) : [];
 		ev.lastStatus = status;
 		let m, s, o;
@@ -720,22 +796,28 @@ return view.extend({
 			const sb = function(label, title, cls, fn, args) {
 				return ev.smallButton(label, title, cls, ui.createHandlerFn.apply(ui, [ view_, fn ].concat(args)));
 			};
-			const tb = function(label, title, fn, kind, id) {
-				const b = sb(label, title, 'ev-test-btn', fn, [ section_id ]);
-				b.id = id + section_id;
-				b.disabled = ev.testBusy(section_id, kind);
-				b.classList.toggle('ev-busy', b.disabled);
-				return b;
-			};
+			const test = sb(_('Test'), _('Test this server: request to %s through it (temporary sing-box instance)').format(ev.testUrl()), 'ev-test-btn', 'handleTest', [ section_id ]);
+			test.id = 'ev-btn-test-' + section_id;
+			test.disabled = ev.testBusy(section_id);
+			test.classList.toggle('ev-busy', test.disabled);
 			[
 				sb(_('Use'), _('Use this server: it becomes the main node, or - while the Main Router is the main node - replaces the selected server in Default and in every rule target that points to it'), 'cbi-button-apply', 'handleUse', [ section_id ]),
-				tb(_('Test'), _('Server Test: HTTPS request to %s through this server (temporary sing-box instance)').format(ev.SERVER_TEST_URL), 'handleTest', 'server', 'ev-btn-test-'),
-				tb(_('URL Test'), _('URL Test of this server: request to %s through it (temporary sing-box instance)').format(ev.URL_TEST_URL), 'handleUrlTest', 'url', 'ev-btn-urltest-'),
+				test,
 				ev.smallButton(_('Copy'), _('Copy the URL of this server (vless:// or trojan://)'), 'cbi-button-action', ui.createHandlerFn(ev, 'showVlessUrl', section_id)),
 				sb('↑', _('Up', 'move row'), 'ev-move', 'handleMove', [ section_id, true ]),
 				sb('↓', _('Down', 'move row'), 'ev-move', 'handleMove', [ section_id, false ])
 			].reverse().forEach(function(b) { box.insertBefore(b, box.firstChild); });
 			return td;
+		};
+
+		/* Favorite: Automatic Failover switches between these servers only. */
+		o = s.option(form.DummyValue, '_fav', '♥');
+		o.modalonly = false;
+		o.textvalue = function(section_id) {
+			const b = E('button', { 'type': 'button', 'class': 'btn ev-heart', 'id': 'ev-fav-' + section_id,
+				'click': ui.createHandlerFn(view_, 'handleFavorite', section_id) });
+			setHeart(b, ev.isFavorite(section_id));
+			return b;
 		};
 
 		/* Server editor: one flat form, fields shown only when relevant. */
@@ -860,7 +942,7 @@ return view.extend({
 		o.depends('reality', '1');
 		o.depends('utls', '1');
 
-		o = s.option(form.Value, 'reality_publicKey', _('Public Key'));
+		o = s.option(form.Value, 'reality_publicKey', _('Public Key', 'Reality'));
 		o.modalonly = true;
 		o.depends('reality', '1');
 		o.validate = function(section_id, value) {
@@ -889,17 +971,69 @@ return view.extend({
 		o.modalonly = true;
 		o.depends({ tls: '1', reality: '0' });
 
-		/* Last Server Test: latency, Testing… / Queued, Failed, Not tested */
+		/* Last test: latency, Testing… / Queued, Failed, Not tested */
 		o = s.option(form.DummyValue, '_latency', _('Latency'));
 		o.modalonly = false;
 		o.textvalue = function(section_id) {
-			return E('span', { 'id': 'ev-lat-' + section_id }, ev.testCell(section_id, 'server', true));
+			return E('span', { 'id': 'ev-lat-' + section_id }, ev.testCell(section_id, true));
 		};
 
 		o = s.option(form.DummyValue, '_state', _('Status'));
 		o.modalonly = false;
 		o.textvalue = function(section_id) {
 			return E('span', { 'id': 'ev-state-' + section_id }, stateText(section_id));
+		};
+
+		/* ===== Server test and Automatic Failover ===== */
+		s = m.section(form.NamedSection, 'global_test', 'global_test', _('Server test'),
+			_('Test, Test All and Automatic Failover send a request to this address through each server.'));
+		o = s.option(form.ListValue, 'url_mode', _('Test address'));
+		o.value('google', 'Google (www.gstatic.com/generate_204)');
+		o.value('cloudflare', 'Cloudflare (cp.cloudflare.com/generate_204)');
+		o.value('custom', _('Custom URL'));
+		o.default = 'google';
+		o.rmempty = false;
+		o = s.option(form.Value, 'url_custom', _('Custom URL'), _('http:// or https://; the server passes when it answers with status 2xx or 3xx.'));
+		o.depends('url_mode', 'custom');
+		o.retain = true;
+		o.rmempty = false;
+		o.placeholder = 'https://example.com/';
+		o.validate = function(section_id, value) {
+			return ev.validTestUrl(value) ? true : _('Enter a http:// or https:// address without spaces or quotes (at most 512 characters).');
+		};
+
+		s = m.section(form.NamedSection, 'failover', 'failover', _('Automatic Failover'),
+			_('Watches the server of Main Router → Default and switches to the fastest favorite (♥) when it stops working or gets too slow. It never uses a server that is not a favorite, and never Direct instead of a server. Save or Save & Apply to change these settings.'));
+		s.tab('general', _('Settings'));
+		s.tab('advanced', _('Advanced'));
+		s.tab('log', _('Event log'));
+
+		o = s.taboption('general', form.Flag, 'enabled', _('Enable Automatic Failover'));
+		o.rmempty = false;
+		const number = function(tab, name, title, descr, min, max, def) {
+			const n = s.taboption(tab, form.Value, name, title, descr);
+			n.datatype = 'and(uinteger,range(%d,%d))'.format(min, max);
+			n.default = def;
+			n.placeholder = def;
+			n.rmempty = false;
+			return n;
+		};
+		number('general', 'threshold', _('Latency Threshold (ms)'), _('A server above this latency counts as failed; 100-10000 ms.'), 100, 10000, '800');
+		number('general', 'interval', _('Check Interval (seconds)'), _('15-3600 seconds.'), 15, 3600, '60');
+		number('advanced', 'reconnect_delay', _('Reconnect Delay (seconds)'), _('Wait and check once more before switching; 0-600 seconds.'), 0, 600, '10');
+		number('advanced', 'failures', _('Failure Threshold'), _('Consecutive failed checks before the delay starts; 1-10.'), 1, 10, '2');
+		number('advanced', 'cooldown', _('Switch Cooldown (seconds)'), _('After a switch, a slow server is not replaced again for this time (one that does not answer at all is); 0-3600 seconds.'), 0, 3600, '60');
+
+		o = s.taboption('general', form.DummyValue, '_status', _('State'));
+		o.renderWidget = function() {
+			return E('div', {}, [
+				E('div', { 'id': 'ev-failover-status' }, view_.renderFailoverStatus()),
+				E('div', { 'id': 'ev-failover-rules' }, view_.renderFailoverRules())
+			]);
+		};
+		o = s.taboption('log', form.DummyValue, '_log', _('Events'));
+		o.renderWidget = function() {
+			return E('div', { 'id': 'ev-failover-log' }, view_.renderFailoverLog());
 		};
 
 		/* ===== URL Subscriptions ===== */
@@ -1048,7 +1182,7 @@ return view.extend({
 		o.modalonly = true;
 		o.value('', _('Auto'));
 		o.value('direct', _('Direct'));
-		o.value('proxy', _('Proxy'));
+		o.value('proxy', _('Proxy', 'download route'));
 
 		o = s.option(form.Flag, 'allowInsecure', _('Allow insecure nodes'),
 			_('Keep the allowInsecure flag of imported nodes (their TLS certificate is not verified). Off by default: such nodes are imported with certificate verification.'));
@@ -1161,6 +1295,7 @@ return view.extend({
 			poll.add(L.bind(ev.refreshStatus, ev), 5);
 			poll.add(L.bind(this.refreshLive, this), 10);
 			poll.add(L.bind(this.refreshSubscriptions, this), 5);
+			poll.add(L.bind(this.refreshFailover, this), 5);
 			ev.onTestUpdate(L.bind(this.refreshRows, this));
 			/* every save re-renders the map contents: keep the live URL Test
 			 * panel, the sort order and the filters after such a re-render */
@@ -1208,6 +1343,10 @@ return view.extend({
 			'.ev-viewbar input[type=search] { width: 14em; height: auto; box-sizing: border-box; }',
 			'.ev-sorted .ev-move { visibility: hidden; }',
 			'.ev-test-btn.ev-busy { opacity: .55; cursor: progress; }',
+			'.ev-heart { background: none; border: 0; box-shadow: none; padding: 0 .2em; min-width: 0; font-size: 150%; line-height: 1.2; color: inherit; opacity: .55; }',
+			'.ev-heart.ev-fav { color: #d32f2f; opacity: 1; }',
+			'.ev-kv .td:first-child { width: 14em; opacity: .75; }',
+			'.ev-log .td, .ev-log .th { font-size: 90%; }',
 			'#ev-shown { opacity: .7; font-size: 90%; }'
 		].join('\n'));
 	},
@@ -1233,7 +1372,7 @@ return view.extend({
 				'placeholder': _('Search servers…'), 'title': _('Search by name, address or status'),
 				'input': L.bind(function(e) { this.viewState.text = e.target.value; this.applyView(); }, this) }),
 			sel('ev-filter-status', _('Show:'), v.status, [
-				[ 'all', _('All') ], [ 'passed', _('Passed') ], [ 'failed', _('Failed') ], [ 'none', _('Not tested') ], [ 'testing', _('Testing') ]
+				[ 'all', _('All') ], [ 'favorite', _('Favorites') ], [ 'passed', _('Passed') ], [ 'failed', _('Failed') ], [ 'none', _('Not tested') ], [ 'testing', _('Testing') ]
 			], L.bind(this.setView, this, 'status')),
 			groups.length ? sel('ev-filter-source', _('Source:'), v.source,
 				[ [ 'all', _('All') ], [ 'manual', _('Added manually') ] ].concat(groups.map(function(g) { return [ 'sub:' + g.toLowerCase(), g ]; })),
@@ -1241,6 +1380,11 @@ return view.extend({
 			sel('ev-sort', _('Sort:'), v.sort, [
 				[ 'default', _('List order') ], [ 'latency', _('Latency') ], [ 'name', _('Name') ], [ 'status', _('Test result') ], [ 'time', _('Last test') ]
 			], L.bind(this.setView, this, 'sort')),
+			E('label', {}, [
+				E('input', { 'type': 'checkbox', 'id': 'ev-fav-first', 'checked': v.favFirst ? '' : null,
+					'change': L.bind(function(e) { this.setView('favFirst', !!e.target.checked); }, this) }),
+				_('♥ first')
+			]),
 			E('span', { 'id': 'ev-shown' })
 		]);
 	},

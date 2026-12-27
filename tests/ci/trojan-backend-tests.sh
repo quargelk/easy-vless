@@ -42,8 +42,8 @@ count() { uci -q show $CONFIG | grep -c "\.protocol='$1'$"; }
 by_name() { uci -q show $CONFIG | sed -n "s/^$CONFIG\.\([^.]*\)\.remarks='$1'$/\1/p" | head -n 1; }
 tstate() { call test '{"action":"state"}'; }
 tresult() {
-	jget "$1" '@.results[*]' | grep "\"node\": *\"$2\"" | grep "\"kind\": *\"$3\"" | head -n 1 | {
-		read -r line; [ -n "$line" ] && jsonfilter -s "$line" -e "@.result.$4" 2>/dev/null; }
+	jget "$1" '@.results[*]' | grep "\"node\": *\"$2\"" | head -n 1 | {
+		read -r line; [ -n "$line" ] && jsonfilter -s "$line" -e "@.result.$3" 2>/dev/null; }
 }
 twait() {
 	i=0; tw=$(tstate)
@@ -188,17 +188,19 @@ if [ "$NFT" = 1 ]; then
 	r=$(call urltest_node "$(req node "$TR")")
 	check "a wrong password does not pass the Server Test" '[ "$(jget "$r" @.ok)" = false ]'
 	uci set "$CONFIG.$TR.password=$TROJAN_PASSWORD"; uci commit $CONFIG
-	call test "$(req action add kind server nodes "$TR $STRICT")" >/dev/null
+	call test "$(req action add nodes "$TR $STRICT")" >/dev/null
 	st=$(twait 120)
-	check "Test All: the Trojan server passed, the strict one failed with a reason" '[ "$(tresult "$st" "$TR" server ok)" = true ] && [ "$(tresult "$st" "$STRICT" server ok)" = false ] && [ -n "$(tresult "$st" "$STRICT" server error_kind)" ]'
-	call test "$(req action add kind url nodes "$TR")" >/dev/null
+	check "Test All: the Trojan server passed, the strict one failed with a reason" '[ "$(tresult "$st" "$TR" ok)" = true ] && [ "$(tresult "$st" "$STRICT" ok)" = false ] && [ -n "$(tresult "$st" "$STRICT" error_kind)" ]'
+	uci set $CONFIG.global_test.url_mode='custom'; uci set $CONFIG.global_test.url_custom='https://x.com'; uci commit $CONFIG
+	call test "$(req action add nodes "$TR")" >/dev/null
 	st=$(twait 120)
-	check "URL Test through the Trojan server passed" '[ "$(tresult "$st" "$TR" url ok)" = true ]'
+	check "a custom test URL through the Trojan server passes" '[ "$(tresult "$st" "$TR" ok)" = true ] && [ "$(tresult "$st" "$TR" url)" = "https://x.com" ]'
+	uci set $CONFIG.global_test.url_mode='google'; uci -q delete $CONFIG.global_test.url_custom; uci commit $CONFIG
 else
 	check "Server Test of a Trojan server answers" '[ -n "$(jget "$r" @.ok)" ]'
-	skip "Server Test / URL Test success through the Trojan server (SO_MARK)"
+	skip "test success through the Trojan server (SO_MARK)"
 fi
-busybox pgrep -f "url_test_" >/dev/null && bad "test instances left running: $(busybox pgrep -af url_test_)" || ok "no test instance left"
+busybox pgrep -f "run -c /var/run/easy_vless_probe/" >/dev/null && bad "test instances left running: $(busybox pgrep -af "run -c /var/run/easy_vless_probe/")" || ok "no test instance left"
 
 echo "== the service runs with the Trojan server"
 if [ "$NFT" = 1 ]; then

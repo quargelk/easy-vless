@@ -331,7 +331,7 @@ if [ "$NFT" = 1 ]; then
 	echo "== concurrency with the running service"
 	( diag connection >$RACE.1 ) &
 	p1=$!
-	( call test "$(req action add kind server nodes "$GOOD $BADN")" >/dev/null ) &
+	( call test "$(req action add nodes "$GOOD $BADN")" >/dev/null ) &
 	( explain '{"input":"yandex.ru"}' >$RACE.2 ) &
 	p2=$!
 	wait "$p1" "$p2"
