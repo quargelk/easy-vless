@@ -266,25 +266,30 @@ function env.switch(id, from)
 	local function store(value)
 		return set_option(cfg.section, cfg.option, value)
 	end
-	if not store(id) then return "failed" end
 
 	local info = selector_info()
 	if info and info.members[id] then
 		-- the server is part of the running configuration: select it there,
-		-- without a restart
+		-- without a restart, and save it only once it has proved to work (a
+		-- failed attempt writes nothing to flash)
 		local previous
 		local code, proxy = clash("GET", "/proxies/" .. urlencode(info.selector))
 		if code == 200 and type(proxy) == "table" then previous = proxy.now end
+		local result = "failed"
 		if select_member(info, info.members[id]) and verify(id, info.members[id]) then
-			return "ok"
+			if read_config().current ~= from then
+				result = "aborted"
+			elseif store(id) then
+				return "ok"
+			end
 		end
 		if previous then select_member(info, previous) end
-		store(from)
-		return "failed"
+		return result
 	end
 
 	-- a favorite added since the last start: load it (app.sh reload checks
 	-- the new configuration first and keeps the old instance if it fails)
+	if not store(id) then return "failed" end
 	if reload() then
 		info = selector_info()
 		if not info or not info.members[id] or verify(id, info.members[id]) then
