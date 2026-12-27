@@ -679,14 +679,17 @@ return view.extend({
 			if (res.rpc_error)
 				throw new Error(_('The router did not answer: %s').format(res.error));
 			const n = L.toArray(res.nodes)[0];
-			if (!(res.added > 0) || !n)
+			/* a server that is in the list already is used, not added again */
+			const known = L.toArray(res.existing)[0];
+			const id = (n && res.added > 0) ? n.id : known;
+			if (!id)
 				throw new Error(_('The link was not accepted by the parser.') + (importReason(res) ? '\n' + importReason(res) : ''));
-			st.importedId = n.id;
+			st.importedId = (n && res.added > 0) ? id : null;
 			st.importedUrl = url;
 			st.source = 'vless';
-			st.candidates = [ n.id ];
-			st.serverId = n.id;
-			delete st.tests[n.id];
+			st.candidates = [ id ];
+			st.serverId = id;
+			delete st.tests[id];
 			return this.reloadUci();
 		}, this)).then(L.bind(function() {
 			this.busy = false;

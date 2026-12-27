@@ -3439,6 +3439,10 @@ msgstr ""
 msgid "Links found: %d · imported: %d · skipped: %d"
 msgstr ""
 
+#: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
+msgid "already in the list: %d"
+msgstr ""
+
 #: luci/htdocs/luci-static/resources/view/easy_vless/servers.js luci/htdocs/luci-static/resources/view/easy_vless/wizard.js
 msgid "Protocol"
 msgstr ""

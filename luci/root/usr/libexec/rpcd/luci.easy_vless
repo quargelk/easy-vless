@@ -358,6 +358,7 @@ method_import() {
 	local ids_before=$(node_ids)
 	mark=$(log_lines)
 	printf '%s\n' "$links" > "$LINKS_FILE"
+	rm -f "$LINKS_FILE.exists"
 	# subscribe.lua reads $LINKS_FILE and deletes it; an empty group name keeps
 	# manually imported nodes ungrouped (add_mode=1).
 	out=$(lua $SUBSCRIBE add "" 2>&1)
@@ -365,7 +366,12 @@ method_import() {
 	rm -f "$LINKS_FILE"
 	after=$(count_nodes)
 	newlog=$(log_since "$mark")
-	skipped=$((found - (after - before)))
+	# links of servers that are in the list already (subscribe.lua)
+	local existing=$(cat "$LINKS_FILE.exists" 2>/dev/null)
+	rm -f "$LINKS_FILE.exists"
+	local known=0 id
+	for id in $existing; do known=$((known + 1)); done
+	skipped=$((found - (after - before) - known))
 	[ "$skipped" -ge 0 ] || skipped=0
 	json_add_int "code" "$code"
 	json_add_int "found" "$found"
@@ -373,8 +379,11 @@ method_import() {
 	json_add_int "skipped" "$skipped"
 	json_add_string "output" "$out"
 	json_add_string "log" "$newlog"
+	json_add_int "known" "$known"
+	json_add_array "existing"
+	for id in $existing; do json_add_string "" "$id"; done
+	json_close_array
 	# Parsed result of every new node, so LuCI can show what was imported.
-	local id
 	json_add_array "nodes"
 	for id in $(node_ids); do
 		case " $(echo $ids_before) " in *" $id "*) continue ;; esac

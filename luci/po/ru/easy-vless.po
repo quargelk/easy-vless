@@ -3440,6 +3440,10 @@ msgstr "Не удалось отправить запрос на импорт"
 msgid "Links found: %d · imported: %d · skipped: %d"
 msgstr "Найдено ссылок: %d · импортировано: %d · пропущено: %d"
 
+#: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
+msgid "already in the list: %d"
+msgstr "уже есть в списке: %d"
+
 #: luci/htdocs/luci-static/resources/view/easy_vless/servers.js luci/htdocs/luci-static/resources/view/easy_vless/wizard.js
 msgid "Protocol"
 msgstr "Протокол"

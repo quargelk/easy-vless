@@ -356,7 +356,8 @@ return view.extend({
 						return ev.callImport(links).then(function(res) {
 							if (res.rpc_error)
 								return ev.showResult(_('Import URL'), 'bad', _('Import request failed'), res.error);
-							const summary = _('Links found: %d · imported: %d · skipped: %d').format(res.found || 0, res.added || 0, res.skipped || 0);
+							const summary = _('Links found: %d · imported: %d · skipped: %d').format(res.found || 0, res.added || 0, res.skipped || 0) +
+								(res.known ? ' · ' + _('already in the list: %d').format(res.known) : '');
 							const details = [ res.output, res.log ].filter(function(x) { return x; }).join('\n');
 							if (res.added > 0) {
 								const td = function(t) { return E('td', { 'class': 'td' }, t || '-'); };
@@ -370,6 +371,9 @@ return view.extend({
 								const btn = document.querySelector('.modal .btn');
 								if (btn)
 									btn.addEventListener('click', function() { window.location.reload(); });
+							}
+							else if (res.known && !res.skipped) {
+								ev.showResult(_('Import URL'), 'ok', summary, details);
 							}
 							else {
 								ev.showResult(_('Import URL'), 'bad', summary, (details || '') + '\n' +

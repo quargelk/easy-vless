@@ -1712,6 +1712,32 @@ local function parse_link(raw, add_mode, group, sub_cfg)
 			)
 			end
 		end
+		-- 1.4.0: pasting a link again must not add the same server twice. The
+		-- same server means the same connection settings and the same name
+		-- as a server added by hand; their ids are reported to the caller.
+		if add_mode == "1" and #node_list > 0 then
+			local have, fresh, existing = {}, {}, {}
+			local function key(n) return node_state.key(n) .. "\n" .. (n.remarks or "") end
+			uci_foreach("nodes", function(n)
+				if node_state.is_server(n) and n.add_mode ~= "2" then have[key(n)] = n[".name"] end
+			end)
+			for _, n in ipairs(node_list) do
+				local k = key(n)
+				if have[k] then
+					log(2, i18n.translatef("Already in the list, not added again: %s", n.remarks or n.address))
+					if have[k] ~= true then existing[#existing + 1] = have[k] end
+				else
+					fresh[#fresh + 1] = n
+					have[k] = true
+				end
+			end
+			node_list = fresh
+			local f = io.open("/tmp/links.conf.exists", "w")
+			if f then
+				f:write(table.concat(existing, "\n"))
+				f:close()
+			end
+		end
 		if #node_list > 0 then
 			nodeResult[#nodeResult + 1] = {
 				remark = group,
