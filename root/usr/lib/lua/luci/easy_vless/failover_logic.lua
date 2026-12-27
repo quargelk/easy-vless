@@ -47,6 +47,7 @@ M.CHOICES = {
 }
 M.RETRY = 10                        -- s: a check that could not run
 M.BATCH = 8                         -- servers tested in one step
+M.RECHECK = 10 -- s between a failed check and the next one
 M.GRACE = 600                       -- s: a scheduled time older than this is missed
 M.CLOCK_MIN = 1767225600            -- 2026-01-01: before it the clock is not set
 
@@ -424,7 +425,11 @@ function Controller:check(snap, f)
 	if self.phase == "monitoring" then
 		if self.fails < s.failures then
 			self.status = "degraded"
-			return s.interval
+			-- confirm a failure soon: waiting a whole interval for every one
+			-- of them would leave the traffic without a server for minutes
+			local soon = math.min(s.interval, M.RECHECK)
+			self.check_at = now + soon
+			return soon
 		end
 		self.phase = "confirming"
 		self.confirm_at = now + s.reconnect_delay

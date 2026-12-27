@@ -395,8 +395,8 @@ msgid "Failure threshold"
 msgstr "Порог ошибок"
 
 #: luci/htdocs/luci-static/resources/easy_vless/auto.js
-msgid "Consecutive failed checks before the delay starts; 1-10."
-msgstr "Сколько неудачных проверок подряд нужно, чтобы началась пауза; 1–10."
+msgid "Failed checks in a row before the delay starts; after a failed one the next follows in 10 seconds; 1-10."
+msgstr "Сколько проверок подряд должны провалиться до начала задержки; после неудачной следующая идёт через 10 секунд; 1–10."
 
 #: luci/htdocs/luci-static/resources/easy_vless/auto.js
 msgid "Reconnect delay (seconds)"

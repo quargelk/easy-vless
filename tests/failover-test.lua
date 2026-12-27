@@ -170,7 +170,10 @@ check("failures = 1 and no delay: switched at the first failed check", w.current
 
 w = world({ a = false, b = 100 }, { "a", "b" }, "a", { failures = 3, reconnect_delay = 30, interval = 60 })
 w.run(200)
-check("3 failures, then the delay, then the switch", w.current == "b" and w.switches[1].at == 1000 + 60 + 60 + 30)
+check("3 failures 10 s apart, then the delay, then the switch", w.current == "b" and w.switches[1].at == 1000 + 10 + 10 + 30)
+w = world({ a = false, b = 100 }, { "a", "b" }, "a", { interval = 60 })
+w.run(100)
+check("defaults: switched 15 s after the first failed check", w.current == "b" and w.switches[1].at == 1000 + 10 + 5)
 
 -- ---------------------------------------------------------------- fastest acceptable candidate
 w = world({ a = false, b = 500, c = 300, d = 801 }, { "a", "b", "c", "d" }, "a")

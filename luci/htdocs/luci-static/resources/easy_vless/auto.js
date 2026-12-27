@@ -402,7 +402,7 @@ return baseclass.extend({
 		depends(flag('schedule', 'schedule_force', _('Always change the server'),
 			_('The current server is not chosen again when another one is available.'), '0'), scheduled);
 
-		number('advanced', 'failures', _('Failure threshold'), _('Consecutive failed checks before the delay starts; 1-10.'), 1, 10, '2');
+		number('advanced', 'failures', _('Failure threshold'), _('Failed checks in a row before the delay starts; after a failed one the next follows in 10 seconds; 1-10.'), 1, 10, '2');
 		number('advanced', 'reconnect_delay', _('Reconnect delay (seconds)'), _('Wait and check once more before switching; 0-600 seconds.'), 0, 600, '5');
 		number('advanced', 'cooldown', _('Switch cooldown (seconds)'), _('After a switch, a slow server is not replaced again for this time (one that does not answer at all is); 0-3600 seconds.'), 0, 3600, '60');
 
