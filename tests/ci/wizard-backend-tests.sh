@@ -128,7 +128,11 @@ if [ "$(jget "$r" @.ok)" != true ]; then
 	NO_REC_PROCESS=1 /usr/share/easy_vless/app.sh run_socks flag=diag node="$GOOD" bind=127.0.0.1 socks_port=48999 config_file=diag.json log_file=diag-sb.log
 	sleep 5
 	curl -s --max-time 8 -o /dev/null -x socks5h://127.0.0.1:48999 https://www.gstatic.com/generate_204
-	dlog="$(cat "$(find /tmp/etc -name 'diag-sb.log' | head -n1)" 2>/dev/null)"
+	# the slow emulated sing-box may write the reason only after curl returned
+	dfile="$(find /tmp/etc -name 'diag-sb.log' | head -n1)"
+	i=0
+	while [ "$i" -lt 15 ] && ! grep -q "dial tcp" "$dfile" 2>/dev/null; do i=$((i + 1)); sleep 1; done
+	dlog="$(cat "$dfile" 2>/dev/null)"
 	echo "$dlog" | tail -n 12
 	busybox pgrep -af "diag" | awk '!/wizard-backend/{print $1}' | xargs -r kill -9
 	uci set $CONFIG.@global[0].loglevel='warn'; uci commit $CONFIG
