@@ -287,7 +287,7 @@ return baseclass.extend({
 		if (sid == '_default')
 			return _('Default target');
 		if (sid == AUTOMATIC)
-			return _('Automatic');
+			return _('Automatic', 'routing target');
 		const remarks = uci.get(CONFIG, sid, 'remarks');
 		if (this.isGroup(sid))
 			return _('URL Test group') + ': ' + (remarks || sid);
@@ -1333,9 +1333,12 @@ return baseclass.extend({
 		rows.push([ _('Mode'), this.modeName(res.settings && res.settings.mode) ]);
 		rows.push([ _('Current server'), res.current ? this.label(res.current) : '-' ]);
 		rows.push([ _('Latency'), last.ok ? _('%d ms').format(last.delay) : (last.time ? _('failed') : '-') ]);
-		rows.push([ _('Available servers'), st.tested
-			? _('%d of %d').format(st.available, res.candidates) + (st.tested < res.candidates ? ' (' + _('%d checked').format(st.tested) + ')' : '')
-			: _('%d, not checked yet').format(res.candidates) ]);
+		/* Failover tests only the server in use: say how many were checked */
+		rows.push([ _('Available servers'), !st.tested
+			? _('%d in the list, not checked yet').format(res.candidates)
+			: st.tested < res.candidates
+				? _('%d in the list; %d checked, %d answered').format(res.candidates, st.tested, st.available)
+				: _('%d of %d answer').format(st.available, res.candidates) ]);
 		rows.push([ _('Last check'), last.time ? this.agoText(last.time) : '-' ]);
 		if (features.monitor)
 			rows.push([ _('Next check'), this.whenText(st.next_check, res.now) ]);

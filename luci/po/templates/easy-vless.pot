@@ -455,6 +455,7 @@ msgid "Default target"
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgctxt "routing target"
 msgid "Automatic"
 msgstr ""
 
@@ -1027,15 +1028,15 @@ msgid "Available servers"
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/easy_vless/common.js
-msgid "%d of %d"
+msgid "%d in the list, not checked yet"
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/easy_vless/common.js
-msgid "%d checked"
+msgid "%d in the list; %d checked, %d answered"
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/easy_vless/common.js
-msgid "%d, not checked yet"
+msgid "%d of %d answer"
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/easy_vless/common.js
