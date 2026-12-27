@@ -45,13 +45,20 @@ Easy VLESS ставится на роутер и работает сразу д�
 
 Нажмите на снимок, чтобы открыть его целиком.
 
-| [<img src="docs/images/node-list-11.png" width="420" alt="Список узлов: серверы VLESS и Trojan с задержкой и статусом">](docs/images/node-list-11.png) | [<img src="docs/images/routing-11.png" width="420" alt="Правила: порядок, условия и цель каждого правила">](docs/images/routing-11.png) |
-|:---:|:---:|
-| **Список узлов** — серверы, задержка, выбор одной кнопкой | **Правила** — что идёт через сервер, а что напрямую |
-| [<img src="docs/images/route-explain.png" width="420" alt="Route Explain: для youtube.com показаны правило, причина, цель и DNS">](docs/images/route-explain.png) | [<img src="docs/images/route-explain-11.png" width="420" alt="Диагностика соединения: ядро, DNS, nftables, TPROXY, сервер, маршрутизация и интернет работают">](docs/images/route-explain-11.png) |
-| **Route Explain** — почему сайт идёт именно так | **Диагностика** — все части в одном списке |
-| [<img src="docs/images/connection-diagnostics-10.png" width="420" alt="Проверка соединения на главной: цели, задержка и ответ сервера">](docs/images/connection-diagnostics-10.png) | [<img src="docs/images/forwarding-diagnostics.png" width="420" alt="Диагностика перенаправления: nftables и TPROXY по пунктам">](docs/images/forwarding-diagnostics.png) |
-| **Проверка соединения** — отвечают ли серверы | **Перенаправление** — перехватывается ли трафик |
+**Список узлов и правила.** Серверы с задержкой и выбором одной кнопкой; что идёт через сервер, а что напрямую.
+
+[<img src="docs/images/node-list-11.png" width="400" align="top" alt="Список узлов: серверы VLESS и Trojan с задержкой и статусом">](docs/images/node-list-11.png)
+[<img src="docs/images/routing-11.png" width="400" align="top" alt="Правила: порядок, условия и цель каждого правила">](docs/images/routing-11.png)
+
+**Route Explain и диагностика.** Почему сайт идёт именно так и все части системы в одном списке.
+
+[<img src="docs/images/route-explain.png" width="400" align="top" alt="Route Explain: для youtube.com показаны правило, причина, цель и DNS">](docs/images/route-explain.png)
+[<img src="docs/images/route-explain-11.png" width="400" align="top" alt="Диагностика соединения: ядро, DNS, nftables, TPROXY, сервер, маршрутизация и интернет работают">](docs/images/route-explain-11.png)
+
+**Проверки.** Отвечают ли серверы и перехватывается ли трафик.
+
+[<img src="docs/images/connection-diagnostics-10.png" width="400" align="top" alt="Проверка соединения на главной: цели, задержка и ответ сервера">](docs/images/connection-diagnostics-10.png)
+[<img src="docs/images/forwarding-diagnostics.png" width="400" align="top" alt="Диагностика перенаправления: nftables и TPROXY по пунктам">](docs/images/forwarding-diagnostics.png)
 
 ## Совместимость
 
@@ -150,7 +157,7 @@ Installer сам выберет пакеты нужного формата. Ес
 <details>
 <summary><b>С компьютера, если роутер не может скачать файлы с GitHub</b></summary>
 
-Скачайте на компьютер из [релиза](https://github.com/quargelk/easy-vless/releases/latest) `install.sh`, `SHA256SUMS` и три пакета своей версии OpenWrt:
+Скачайте на компьютер из [релиза 1.2.0](https://github.com/quargelk/easy-vless/releases/tag/v1.2.0) `install.sh`, `SHA256SUMS` и три пакета своей версии OpenWrt:
 
 | OpenWrt | Пакеты |
 |---|---|
@@ -281,13 +288,6 @@ apk del luci-app-easy-vless easy-vless-sing-box easy-vless         # OpenWrt 25.
 <summary><b>Чем <code>sing-box</code> отличается от <code>sing-box-tiny</code> и что выбрать?</b></summary>
 
 Easy VLESS работает с обоими, нужна версия 1.12 или новее. `sing-box-tiny` меньше и ставится по умолчанию; установленный `sing-box` installer не заменяет.
-
-</details>
-
-<details>
-<summary><b>Почему <code>wget</code> не скачивает с GitHub, а <code>curl</code> скачивает?</b></summary>
-
-`wget` в OpenWrt — это `uclient-fetch`. Строку HTTP-заголовка длиннее 4 КБ он прочитать не может и завершается по таймауту, а GitHub сейчас присылает такую (`Content-Security-Policy`). Проверено на OpenWrt 24.10.3 и 25.12.6. У `curl` этого ограничения нет.
 
 </details>
 
