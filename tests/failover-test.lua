@@ -322,6 +322,23 @@ w.probes = {}
 w.run(300)
 check("300 servers, only one answers: found and used", w.current == "s123")
 
+-- a comparison that takes long: the interval starts when it is over
+w = world(many, ids, "s123", { mode = "latency", scan_interval = 60 })
+local starts = {}
+w.probe_hook = function(batch)
+	if #batch == F.BATCH then
+		if not starts.open then starts[#starts + 1] = { from = w.clock } starts.open = true end
+		w.clock = w.clock + 5
+		starts[#starts].to = w.clock
+	elseif #batch < F.BATCH and #batch > 1 then
+		starts.open = false
+	end
+	return nil
+end
+w.run(600)
+check("300 servers, slow tests: a pause of the whole interval between comparisons",
+	#starts >= 2 and starts[2].from - starts[1].to >= 55)
+
 -- ---------------------------------------------------------------- scheduled
 local function sched(settings, latency, current)
 	settings.mode = "scheduled"

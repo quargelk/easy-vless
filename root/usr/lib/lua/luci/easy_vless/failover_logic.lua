@@ -378,6 +378,9 @@ function Controller:work(snap)
 	end
 	if not done then return 0 end
 	self.job = nil
+	-- the interval starts when the comparison is over: with hundreds of
+	-- servers one takes minutes
+	if job.kind ~= "search" and self.scan_at then self.scan_at = self.env.now() + s.scan_interval end
 
 	if job.kind == "search" then
 		self.phase = "searching"
