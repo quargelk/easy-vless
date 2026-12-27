@@ -71,7 +71,7 @@ KEYS = ["Latency", "Test All", "Testing…", "Queued", "Passed", "Not tested", "
         "%d nodes received", "No supported node in the answer", "existing nodes kept",
         "Auto (curl, then HAPP if needed)", "Subscription link", "VLESS link", "Load subscription",
         "Subscription options",
-        "Automatic Failover", "Latency Threshold (ms)", "Test address", "Custom URL", "♥ first"]
+        "Automatic server selection", "Latency threshold (ms)", "Test address", "Custom URL", "♥ first"]
 pot = open("luci/po/templates/easy-vless.pot", encoding="utf-8").read()
 bad = [k for k in KEYS if ('msgid %s' % json.dumps(k, ensure_ascii=False)) not in pot]
 for po in glob.glob("luci/po/*/easy-vless.po"):

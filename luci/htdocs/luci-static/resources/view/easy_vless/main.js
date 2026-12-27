@@ -40,7 +40,7 @@ return view.extend({
 		});
 	},
 
-	/* ---------- Automatic Failover (settings in Node List) ---------- */
+	/* ---------- Automatic Selection (settings in Node List) ---------- */
 
 	renderFailover: function(res) {
 		return E('table', { 'class': 'table' }, ev.failoverRows(res).map(function(r) {
@@ -91,10 +91,13 @@ return view.extend({
 			])
 		].concat(Object.keys(byTarget).map(L.bind(function(t) {
 			let result = '-', latency = '-', detail = '', btn = '';
-			if (ev.isServer(t)) {
-				const info = ev.testInfo(t);
+			/* Automatic is shown with the server it stands for right now */
+			const sid = ev.targetServer(t);
+			const name = (t == ev.AUTOMATIC && sid) ? '%s → %s'.format(ev.label(t), ev.label(sid)) : ev.label(t);
+			if (ev.isServer(sid)) {
+				const info = ev.testInfo(sid);
 				const r = info.result;
-				btn = ev.smallButton(_('Test'), _('Test this server'), 'ev-test-btn', ui.createHandlerFn(this, 'handleTest', [ t ]));
+				btn = ev.smallButton(_('Test'), _('Test this server'), 'ev-test-btn', ui.createHandlerFn(this, 'handleTest', [ sid ]));
 				btn.disabled = info.state == 'testing' || info.state == 'queued';
 				if (info.state == 'testing')
 					result = E('span', { 'style': 'white-space:nowrap' }, [ E('span', { 'class': 'spinning', 'style': 'display:inline-block;width:1em' }, ' '), ' ', _('Testing…') ]);
@@ -118,7 +121,7 @@ return view.extend({
 			else
 				detail = E('em', {}, _('not applicable'));
 			return E('tr', { 'class': 'tr' }, [
-				E('td', { 'class': 'td' }, ev.label(t)),
+				E('td', { 'class': 'td' }, name),
 				E('td', { 'class': 'td' }, byTarget[t].join(', ')),
 				E('td', { 'class': 'td' }, result),
 				E('td', { 'class': 'td' }, latency),
@@ -137,7 +140,7 @@ return view.extend({
 	/* Queued on the router (a server that is already queued or being tested
 	 * is not tested twice); the table follows the test state. */
 	handleTest: function(targets) {
-		targets = targets || this.targetRows().map(function(r) { return r.target; }).filter(function(t, i, a) { return ev.isServer(t) && a.indexOf(t) == i; });
+		targets = targets || this.targetRows().map(function(r) { return ev.targetServer(r.target); }).filter(function(t, i, a) { return ev.isServer(t) && a.indexOf(t) == i; });
 		return ev.queueTests(targets.filter(function(t) { return !ev.testBusy(t); }));
 	},
 
@@ -241,7 +244,7 @@ return view.extend({
 				ev.renderHeader(m, status, null, false, true),
 				mapEl,
 				E('div', { 'class': 'cbi-section' }, [
-					E('h3', {}, _('Automatic Failover')),
+					E('h3', {}, _('Automatic server selection')),
 					E('div', { 'id': 'ev-main-failover' }, this.renderFailover(data[4])),
 					E('a', { 'href': L.url('admin/services/easy_vless/servers') }, _('Settings and event log: Node List'))
 				]),

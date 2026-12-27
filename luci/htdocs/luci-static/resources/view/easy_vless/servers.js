@@ -6,13 +6,14 @@
 'require poll';
 'require dom';
 'require easy_vless.common as ev';
+'require easy_vless.auto as auto';
 
 /*
  * Easy VLESS - Node List (PassWall2 "Node List" + "Node Subscribe" model).
  *   Servers: VLESS and Trojan nodes with ♥ (favorite) / Use / Test / URL
  *            (copy, QR) / Up / Down / Edit / Delete, Add server and Import URL.
- *   Automatic Failover (failover.lua) between the favorites, and the address
- *            the server tests open (global_test).
+ *   Automatic server selection (auto.js, failover.lua), and the address the
+ *            server tests open (global_test).
  *   URL Test: sing-box "urltest" groups (util_sing-box.lua
  *            gen_urltest_outbound) with live results from the Clash API of
  *            the running sing-box; default test URL https://x.com.
@@ -28,7 +29,6 @@ const E = ev.E;
 const CONFIG = ev.CONFIG;
 let liveGroups = null;      /* Clash API /proxies (groups with members) */
 let liveError = null;
-let failover = null;        /* last "failover_status" answer */
 let lastGroupTest = {};     /* member tag -> result of the last manual group test */
 let TEMPLATES = [];         /* prepared rule templates from the manifest ("Use") */
 
@@ -43,7 +43,7 @@ function stateText(sid) {
 	const target = ev.selectedNode();
 	const refs = ev.references(sid);
 	let usage;
-	if (target == sid)
+	if (ev.targetServer(target) == sid)
 		usage = running ? ev.badge(_('Active'), 'ok') : ev.badge(_('Selected (stopped)'), 'idle');
 	else if (ev.targetUses(target, sid))
 		usage = running ? ev.badge(_('Active (group)'), 'ok') : ev.badge(_('In group (stopped)'), 'idle');
@@ -117,7 +117,7 @@ function setHeart(b, on) {
 	b.textContent = on ? '♥' : '♡';
 	b.classList.toggle('ev-fav', on);
 	b.setAttribute('aria-pressed', on ? 'true' : 'false');
-	b.title = on ? _('Favorite: used by Automatic Failover. Click to remove.') : _('Add to favorites (used by Automatic Failover)');
+	b.title = on ? _('Favorite: used by automatic selection. Click to remove.') : _('Add to favorites (used by automatic selection)');
 }
 
 return view.extend({
@@ -256,6 +256,19 @@ return view.extend({
 	/* ---------- server actions ---------- */
 
 	handleUse: function(sid) {
+		/* Automatic carries the main connection: the chosen server is selected
+		 * in it, so everything routed to Automatic follows */
+		if (uci.get(CONFIG, 'failover', 'enabled') == '1' && ev.selectedNode() == ev.AUTOMATIC && ev.isServer(sid))
+			return ev.exclusive(_('Use'), L.bind(function() {
+				return ev.callFailover('select', sid).then(L.bind(function(res) {
+					if (!res.ok) {
+						ev.notify(_('The action failed (%s).').format(res.error || '?'), 'warning');
+						return;
+					}
+					ev.notify(_('%s is now the server of Automatic.').format(ev.label(sid)));
+					return this.reloadNodes().then(auto.refresh);
+				}, this));
+			}, this));
 		return ev.exclusive(_('Use'), L.bind(function() {
 			const changed = ev.setActiveTarget(sid, TEMPLATES);
 			if (!changed.length) {
@@ -298,80 +311,10 @@ return view.extend({
 		}, this));
 	},
 
-	/* ---------- Automatic Failover ---------- */
+	/* ---------- Automatic Selection (easy_vless/auto.js) ---------- */
 
 	refreshFailover: function() {
-		return ev.callFailoverStatus().then(L.bind(function(res) {
-			failover = res;
-			const st = document.getElementById('ev-failover-status');
-			if (st)
-				dom.content(st, this.renderFailoverStatus());
-			const log = document.getElementById('ev-failover-log');
-			if (log)
-				dom.content(log, this.renderFailoverLog());
-			const rules = document.getElementById('ev-failover-rules');
-			if (rules)
-				dom.content(rules, this.renderFailoverRules());
-		}, this));
-	},
-
-	renderFailoverStatus: function() {
-		const rows = ev.failoverRows(failover);
-		const paused = failover && failover.status && failover.status.state == 'paused';
-		return E('div', {}, [
-			E('table', { 'class': 'table ev-kv' }, rows.map(function(r) {
-				return E('tr', { 'class': 'tr' }, [ E('td', { 'class': 'td' }, r[0]), E('td', { 'class': 'td' }, r[1]) ]);
-			})),
-			paused ? E('button', { 'class': 'btn cbi-button cbi-button-apply', 'click': ui.createHandlerFn(this, function() {
-				return ev.callFailover('resume').then(L.bind(this.refreshFailover, this));
-			}) }, _('Resume automatic switching')) : ''
-		]);
-	},
-
-	renderFailoverLog: function() {
-		const events = L.toArray(failover && failover.events).slice(-15).reverse();
-		if (!events.length)
-			return E('em', {}, _('No events since the router started.'));
-		const name = function(id, stored) { return id ? (uci.get(CONFIG, id, 'remarks') || stored || id) : '-'; };
-		const titles = [ _('Time'), _('Reason'), _('Result'), _('From', 'previous server'), _('To', 'new server'), _('Latency') ];
-		return E('table', { 'class': 'table ev-log' }, [
-			E('tr', { 'class': 'tr table-titles' }, titles.map(function(t) { return E('th', { 'class': 'th' }, t); }))
-		].concat(events.map(function(e) {
-			return E('tr', { 'class': 'tr' }, [
-				ev.agoText(e.time), ev.failoverReason(e.reason), ev.failoverResult(e.result) + (e.error ? ': ' + e.error : ''),
-				name(e.from, e.from_name), name(e.to, e.to_name), e.delay ? _('%d ms').format(e.delay) : '-'
-			].map(function(v, i) { return E('td', { 'class': 'td', 'data-title': titles[i] }, v); }));
-		})));
-	},
-
-	/* Failover switches Main Router → Default only. Say which rules have a
-	 * server of their own, and offer to let those that use the same server
-	 * as Default follow it. */
-	renderFailoverRules: function() {
-		if (!ev.shuntEnabled())
-			return '';
-		const def = uci.get(CONFIG, ev.ROUTER, 'default_node') || '_direct';
-		const own = ev.rules().filter(function(r) {
-			const t = uci.get(CONFIG, ev.ROUTER, r['.name']);
-			return t && ev.isServer(t);
-		});
-		if (!own.length)
-			return '';
-		const same = own.filter(function(r) { return uci.get(CONFIG, ev.ROUTER, r['.name']) == def; });
-		return E('div', { 'class': 'alert-message warning' }, [
-			E('p', {}, _('Automatic Failover switches only Main Router → Default. These rules have a server of their own and are not switched: %s.').format(own.map(function(r) {
-				return (r.remarks || r['.name']) + ' → ' + ev.label(uci.get(CONFIG, ev.ROUTER, r['.name']));
-			}).join('; '))),
-			same.length ? E('button', { 'class': 'btn cbi-button cbi-button-apply', 'click': ui.createHandlerFn(this, 'handleFollowDefault', same.map(function(r) { return r['.name']; })) },
-				_('Let %d rule(s) with the Default server follow “Default target”').format(same.length)) : ''
-		]);
-	},
-
-	handleFollowDefault: function(rules) {
-		return ev.exclusive(_('Save'), L.bind(function() {
-			rules.forEach(function(id) { uci.set(CONFIG, ev.ROUTER, id, '_default'); });
-			return ev.applyIfRunning(this.map).then(L.bind(this.refreshFailover, this));
-		}, this));
+		return auto.refresh();
 	},
 
 	handleCancelTests: function() {
@@ -735,7 +678,6 @@ return view.extend({
 		const status = data[1] || {};
 		this.setGroups(data[2]);
 		ev.setSubState(data[4]);
-		failover = data[6];
 		TEMPLATES = (data[5] && data[5].ok) ? L.toArray(data[5].rule_templates) : [];
 		ev.lastStatus = status;
 		let m, s, o;
@@ -810,7 +752,7 @@ return view.extend({
 			return td;
 		};
 
-		/* Favorite: Automatic Failover switches between these servers only. */
+		/* Favorite: a server source of Automatic Selection. */
 		o = s.option(form.DummyValue, '_fav', '♥');
 		o.modalonly = false;
 		o.textvalue = function(section_id) {
@@ -984,9 +926,9 @@ return view.extend({
 			return E('span', { 'id': 'ev-state-' + section_id }, stateText(section_id));
 		};
 
-		/* ===== Server test and Automatic Failover ===== */
+		/* ===== Server test and Automatic Selection ===== */
 		s = m.section(form.NamedSection, 'global_test', 'global_test', _('Server test'),
-			_('Test, Test All and Automatic Failover send a request to this address through each server.'));
+			_('Test, Test All and automatic selection send a request to this address through each server.'));
 		o = s.option(form.ListValue, 'url_mode', _('Test address'));
 		o.value('google', 'Google (www.gstatic.com/generate_204)');
 		o.value('cloudflare', 'Cloudflare (cp.cloudflare.com/generate_204)');
@@ -1002,39 +944,7 @@ return view.extend({
 			return ev.validTestUrl(value) ? true : _('Enter a http:// or https:// address without spaces or quotes (at most 512 characters).');
 		};
 
-		s = m.section(form.NamedSection, 'failover', 'failover', _('Automatic Failover'),
-			_('Watches the server of Main Router → Default and switches to the fastest favorite (♥) when it stops working or gets too slow. It never uses a server that is not a favorite, and never Direct instead of a server. Save or Save & Apply to change these settings.'));
-		s.tab('general', _('Settings'));
-		s.tab('advanced', _('Advanced'));
-		s.tab('log', _('Event log'));
-
-		o = s.taboption('general', form.Flag, 'enabled', _('Enable Automatic Failover'));
-		o.rmempty = false;
-		const number = function(tab, name, title, descr, min, max, def) {
-			const n = s.taboption(tab, form.Value, name, title, descr);
-			n.datatype = 'and(uinteger,range(%d,%d))'.format(min, max);
-			n.default = def;
-			n.placeholder = def;
-			n.rmempty = false;
-			return n;
-		};
-		number('general', 'threshold', _('Latency Threshold (ms)'), _('A server above this latency counts as failed; 100-10000 ms.'), 100, 10000, '800');
-		number('general', 'interval', _('Check Interval (seconds)'), _('15-3600 seconds.'), 15, 3600, '60');
-		number('advanced', 'reconnect_delay', _('Reconnect Delay (seconds)'), _('Wait and check once more before switching; 0-600 seconds.'), 0, 600, '10');
-		number('advanced', 'failures', _('Failure Threshold'), _('Consecutive failed checks before the delay starts; 1-10.'), 1, 10, '2');
-		number('advanced', 'cooldown', _('Switch Cooldown (seconds)'), _('After a switch, a slow server is not replaced again for this time (one that does not answer at all is); 0-3600 seconds.'), 0, 3600, '60');
-
-		o = s.taboption('general', form.DummyValue, '_status', _('State'));
-		o.renderWidget = function() {
-			return E('div', {}, [
-				E('div', { 'id': 'ev-failover-status' }, view_.renderFailoverStatus()),
-				E('div', { 'id': 'ev-failover-rules' }, view_.renderFailoverRules())
-			]);
-		};
-		o = s.taboption('log', form.DummyValue, '_log', _('Events'));
-		o.renderWidget = function() {
-			return E('div', { 'id': 'ev-failover-log' }, view_.renderFailoverLog());
-		};
+		auto.section(m, this, data[6]);
 
 		/* ===== URL Subscriptions ===== */
 		s = m.section(form.GridSection, 'subscribe_list', _('URL Subscriptions'),
@@ -1347,6 +1257,7 @@ return view.extend({
 			'.ev-heart.ev-fav { color: #d32f2f; opacity: 1; }',
 			'.ev-kv .td:first-child { width: 14em; opacity: .75; }',
 			'.ev-log .td, .ev-log .th { font-size: 90%; }',
+			...auto.styles,
 			'#ev-shown { opacity: .7; font-size: 90%; }'
 		].join('\n'));
 	},

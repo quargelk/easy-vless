@@ -510,15 +510,15 @@ method_subscribe() {
 # of the Node List). One option of the server; nothing is restarted. A
 # subscription update keeps it (subscribe.lua, nodes.lua).
 method_favorite() {
-	local id="$1" value="$2" error=
+	local id="$1" value="$2" option="${3:-favorite}" error=
 	if ! valid_id "$id" || [ "$(uci -q get ${CONFIG}.${id})" != nodes ]; then
 		error=unknown
 	elif sub_busy; then
 		error=busy
 	else
 		case "$value" in
-			1) uci -q set ${CONFIG}.${id}.favorite=1 ;;
-			0) uci -q delete ${CONFIG}.${id}.favorite ;;
+			1) uci -q set ${CONFIG}.${id}.${option}=1 ;;
+			0) uci -q delete ${CONFIG}.${id}.${option} ;;
 			*) error=action ;;
 		esac
 	fi
@@ -576,10 +576,12 @@ method_failover() {
 
 method_nodes() {
 	local action="$1" id="$2" key="$3" out ok stop service=none running ids
-	if [ "$action" = favorite ]; then
-		method_favorite "$id" "$key"
-		return
-	fi
+	case "$action" in
+		# one click, stored at once: ♥ and the check boxes of Automatic
+		# Selection -> Custom
+		favorite) method_favorite "$id" "$key" favorite; return ;;
+		candidate) method_favorite "$id" "$key" auto_candidate; return ;;
+	esac
 	json_init
 	case "$action" in
 		delete|delete_all|delete_all_plan|restore) ;;

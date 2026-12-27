@@ -27,7 +27,8 @@
  *   easy_vless.global.wizard_completed  First Run Wizard finished (0.6.0)
  *
  * Targets: '_direct' (Direct), '_blackhole' (Block), '_default' (rules only:
- * same as Default), a server id or a URL Test group id.
+ * same as Default), 'automatic' (the server chosen by Automatic Selection),
+ * a server id or a URL Test group id.
  */
 
 const CONFIG = 'easy_vless';
@@ -48,8 +49,14 @@ const callGroups = rpc.declare({ object: 'luci.easy_vless', method: 'groups', ex
 const callGroupTest = rpc.declare({ object: 'luci.easy_vless', method: 'group_test', params: [ 'group' ], expect: { '': {} } });
 const callWizardState = rpc.declare({ object: 'luci.easy_vless', method: 'wizard_state', expect: { '': {} } });
 const callTest = rpc.declare({ object: 'luci.easy_vless', method: 'test', params: [ 'action', 'nodes' ], expect: { '': {} } });
+const AUTOMATIC = 'automatic';
+/* the settings of Automatic Selection: a change of one restarts its service */
+const FAILOVER_OPTIONS = [ 'enabled', 'mode', 'source', 'subscription', 'threshold', 'interval', 'tolerance',
+	'scan_interval', 'reconnect_delay', 'failures', 'cooldown', 'hybrid_monitor', 'hybrid_optimize',
+	'schedule_enabled', 'schedule_type', 'schedule_every', 'schedule_time', 'schedule_days', 'schedule_action',
+	'schedule_force' ];
 const callFailoverStatus = rpc.declare({ object: 'luci.easy_vless', method: 'failover_status', expect: { '': {} } });
-const callFailover = rpc.declare({ object: 'luci.easy_vless', method: 'failover', params: [ 'action' ], expect: { '': {} } });
+const callFailover = rpc.declare({ object: 'luci.easy_vless', method: 'failover', params: [ 'action', 'value' ], expect: { '': {} } });
 const callWizard = rpc.declare({ object: 'luci.easy_vless', method: 'wizard', params: [ 'action' ], expect: { '': {} } });
 const callDiag = rpc.declare({ object: 'luci.easy_vless', method: 'diag', params: [ 'action', 'arg' ], expect: { '': {} } });
 const callTransfer = rpc.declare({ object: 'luci.easy_vless', method: 'transfer', params: [ 'action', 'data', 'kind' ], expect: { '': {} } });
@@ -126,7 +133,8 @@ return baseclass.extend({
 	callImport: function(links) { return safe(callImport(links)); },
 	callSubscribe: function(action, id) { return safe(callSubscribe(action, id || '')); },
 	callFailoverStatus: function() { return safe(callFailoverStatus()); },
-	callFailover: function(action) { return safe(callFailover(action)); },
+	callFailover: function(action, value) { return safe(callFailover(action, value || '')); },
+	AUTOMATIC: AUTOMATIC,
 	callResources: function() { return safe(callResources()); },
 	callGroups: function() { return safe(callGroups()); },
 	callGroupTest: function(id) { return safe(callGroupTest(id)); },
@@ -278,6 +286,8 @@ return baseclass.extend({
 			return _('Block');
 		if (sid == '_default')
 			return _('Default target');
+		if (sid == AUTOMATIC)
+			return _('Automatic');
 		const remarks = uci.get(CONFIG, sid, 'remarks');
 		if (this.isGroup(sid))
 			return _('URL Test group') + ': ' + (remarks || sid);
@@ -288,12 +298,13 @@ return baseclass.extend({
 		return remarks || sid;
 	},
 
-	/* Target values for a ListValue: Direct, servers, groups, Block
+	/* Target values for a ListValue: Automatic, Direct, servers, groups, Block
 	 * (+ "Default target" for rule entries). */
 	addTargetValues: function(o, forRule) {
 		if (forRule)
 			o.value('_default', _('Default target'));
 		o.value('_direct', _('Direct'));
+		o.value(AUTOMATIC, _('Automatic (chosen server)'));
 		this.servers().forEach(L.bind(function(s) { o.value(s['.name'], this.label(s['.name'])); }, this));
 		this.groups().forEach(L.bind(function(s) { o.value(s['.name'], this.label(s['.name'])); }, this));
 		o.value('_blackhole', _('Block (blackhole)'));
@@ -314,7 +325,12 @@ return baseclass.extend({
 	},
 
 	isProxyTarget: function(sid) {
-		return !!sid && (this.isServer(sid) || this.isGroup(sid));
+		return !!sid && (sid == AUTOMATIC || this.isServer(sid) || this.isGroup(sid));
+	},
+
+	/* The server a target stands for right now ('' = not known yet). */
+	targetServer: function(sid) {
+		return (sid == AUTOMATIC) ? (uci.get(CONFIG, 'failover', 'active_node') || '') : sid;
 	},
 
 	/* The "selected VLESS node": the server / URL Test group the proxied
@@ -433,7 +449,7 @@ return baseclass.extend({
 	targetUses: function(target, sid) {
 		if (!target)
 			return false;
-		if (target == sid)
+		if (target == sid || this.targetServer(target) == sid)
 			return true;
 		if (this.isGroup(target))
 			return L.toArray(uci.get(CONFIG, target, 'urltest_node')).indexOf(sid) > -1;
@@ -541,8 +557,7 @@ return baseclass.extend({
 		let stage = 'form';
 		/* the Automatic Failover settings as they were committed */
 		const failoverSettings = function() {
-			return [ 'enabled', 'threshold', 'interval', 'reconnect_delay', 'failures', 'cooldown' ]
-				.map(function(o) { return uci.get(CONFIG, 'failover', o) || ''; }).join(' ');
+			return FAILOVER_OPTIONS.map(function(o) { return String(uci.get(CONFIG, 'failover', o) || ''); }).join('|');
 		};
 		const failoverBefore = failoverSettings();
 		return Promise.all(maps.map(function(m) { return m.save(null, true); })).then(function() {
@@ -1209,11 +1224,20 @@ return baseclass.extend({
 	/* Mark or unmark a server (one option in UCI; nothing is restarted).
 	 * Resolves true when the router stored it. */
 	setFavorite: function(sid, on) {
-		return safe(callNodes('favorite', sid, on ? '1' : '0')).then(L.bind(function(res) {
+		return this.setFlag('favorite', sid, on);
+	},
+
+	/* The check box of Automatic Selection -> Custom selection. */
+	setCandidate: function(sid, on) {
+		return this.setFlag('candidate', sid, on);
+	},
+
+	setFlag: function(action, sid, on) {
+		return safe(callNodes(action, sid, on ? '1' : '0')).then(L.bind(function(res) {
 			if (!res.ok) {
 				this.notify(res.error == 'busy'
 					? _('A subscription update is running; try again when it has finished.')
-					: _('The favorite could not be saved (%s).').format(res.error || '?'), 'warning');
+					: (action == 'favorite' ? _('The favorite could not be saved (%s).') : _('The selection could not be saved (%s).')).format(res.error || '?'), 'warning');
 				return false;
 			}
 			uci.unload(CONFIG);
@@ -1221,7 +1245,16 @@ return baseclass.extend({
 		}, this));
 	},
 
-	/* ---------- Automatic Failover ---------- */
+	/* ---------- Automatic Selection ---------- */
+
+	modeName: function(mode) {
+		switch (mode) {
+		case 'latency': return _('Best latency');
+		case 'scheduled': return _('Scheduled');
+		case 'hybrid': return _('Hybrid');
+		}
+		return _('Failover');
+	},
 
 	failoverStateText: function(res) {
 		if (!res || !res.ok)
@@ -1230,17 +1263,19 @@ return baseclass.extend({
 			return { text: _('off', 'feature state'), kind: 'idle' };
 		if (!res.service_enabled)
 			return { text: _('waiting: Easy VLESS is stopped'), kind: 'idle' };
+		if (res.paused)
+			return { text: _('paused'), kind: 'warn' };
 		if (!res.running)
 			return { text: _('not running'), kind: 'bad' };
 		switch (res.status && res.status.state) {
-		case 'ok': return { text: _('monitoring'), kind: 'ok' };
+		case 'ok': return { text: _('active', 'feature state'), kind: 'ok' };
 		case 'degraded': return { text: _('check failed, watching'), kind: 'warn' };
 		case 'confirming': return { text: _('problem confirmed, waiting before the switch'), kind: 'warn' };
 		case 'cooldown': return { text: _('slow, waiting for the cooldown'), kind: 'warn' };
-		case 'no_candidates': return { text: _('no suitable favorite, keeping the server'), kind: 'bad' };
-		case 'no_favorites': return { text: _('no favorite servers: mark servers with ♥'), kind: 'warn' };
-		case 'paused': return { text: _('paused: a server that is not a favorite was selected'), kind: 'warn' };
-		case 'not_applicable': return { text: _('not applicable: Default is not a single server'), kind: 'idle' };
+		case 'no_candidates': return { text: _('no suitable server, keeping the current one'), kind: 'bad' };
+		case 'no_servers': return { text: _('no servers to choose from'), kind: 'bad' };
+		case 'manual': return { text: _('standing by: you selected a server outside the list'), kind: 'warn' };
+		case 'unused': return { text: _('nothing is routed to Automatic'), kind: 'warn' };
 		case 'stopped': return { text: _('waiting: Easy VLESS is not running'), kind: 'idle' };
 		}
 		return { text: _('starting'), kind: 'idle' };
@@ -1255,7 +1290,10 @@ return baseclass.extend({
 		case 'manual': return _('Manual selection');
 		case 'switch_failed': return _('Switch failed');
 		case 'removed': return _('The server was removed');
-		case 'not_favorite': return _('The server is not a favorite');
+		case 'not_candidate': case 'not_favorite': return _('The server is not in the list');
+		case 'faster': return _('A faster server');
+		case 'schedule': return _('Schedule');
+		case 'button': return _('Button', 'switch reason');
 		}
 		return reason || '-';
 	},
@@ -1269,22 +1307,44 @@ return baseclass.extend({
 		return result || '-';
 	},
 
-	/* State, server in use, last latency, last check, last switch: rows of a
-	 * two column table (Main and Node List). */
+	/* "in 5 min" / date and time of a moment to come (router clock). */
+	whenText: function(t, now) {
+		if (!t)
+			return '-';
+		const left = Math.max(0, Math.round(t - (now || Date.now() / 1000)));
+		if (left < 120)
+			return _('in %d s').format(left);
+		if (left < 3600)
+			return _('in %d min').format(Math.round(left / 60));
+		return new Date(t * 1000).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+	},
+
+	/* How Automatic Selection is doing: rows of a two column table (Main and
+	 * Node List). */
 	failoverRows: function(res) {
 		const st = (res && res.status) || {};
 		const last = st.last || {};
 		const state = this.failoverStateText(res);
-		const rows = [ [ _('Automatic Failover'), this.badge(state.text, state.kind) ] ];
+		const rows = [ [ _('Automatic selection'), this.badge(state.text, state.kind) ] ];
 		if (!res || !res.ok || !res.enabled)
 			return rows;
-		const current = res.current ? this.label(res.current) : '-';
-		const lastSwitch = L.toArray(res.events).filter(function(e) { return e.result == 'switched'; }).pop();
-		rows.push([ _('Current server'), current ]);
-		rows.push([ _('Last latency'), last.ok ? _('%d ms').format(last.delay) : (last.time ? _('failed') : '-') ]);
+		const features = res.features || {};
+		const lastSwitch = st.last_switch || L.toArray(res.events).filter(function(e) { return e.result == 'switched'; }).pop();
+		rows.push([ _('Mode'), this.modeName(res.settings && res.settings.mode) ]);
+		rows.push([ _('Current server'), res.current ? this.label(res.current) : '-' ]);
+		rows.push([ _('Latency'), last.ok ? _('%d ms').format(last.delay) : (last.time ? _('failed') : '-') ]);
+		rows.push([ _('Available servers'), st.tested
+			? _('%d of %d').format(st.available, res.candidates) + (st.tested < res.candidates ? ' (' + _('%d checked').format(st.tested) + ')' : '')
+			: _('%d, not checked yet').format(res.candidates) ]);
 		rows.push([ _('Last check'), last.time ? this.agoText(last.time) : '-' ]);
-		rows.push([ _('Last automatic switch'), lastSwitch
-			? '%s → %s: %s, %s'.format(lastSwitch.from_name || lastSwitch.from, lastSwitch.to_name || lastSwitch.to,
+		if (features.monitor)
+			rows.push([ _('Next check'), this.whenText(st.next_check, res.now) ]);
+		if (features.optimize)
+			rows.push([ _('Next latency comparison'), this.whenText(st.next_scan, res.now) ]);
+		if (features.schedule)
+			rows.push([ _('Next scheduled change'), st.clock_unset ? _('waiting for the time to be set') : this.whenText(st.next_schedule, res.now) ]);
+		rows.push([ _('Last switch'), lastSwitch
+			? '%s → %s: %s, %s'.format(lastSwitch.from_name || lastSwitch.from || '-', lastSwitch.to_name || lastSwitch.to,
 				this.failoverReason(lastSwitch.reason), this.agoText(lastSwitch.time))
 			: _('none yet') ]);
 		return rows;

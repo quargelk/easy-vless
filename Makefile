@@ -379,6 +379,7 @@ define Package/luci-app-easy-vless/install
 	$(INSTALL_DIR) $(1)/www/luci-static/resources/easy_vless
 	$(INSTALL_DATA) ./luci/htdocs/luci-static/resources/easy_vless/common.js $(1)/www/luci-static/resources/easy_vless/common.js
 	$(INSTALL_DATA) ./luci/htdocs/luci-static/resources/easy_vless/rulecheck.js $(1)/www/luci-static/resources/easy_vless/rulecheck.js
+	$(INSTALL_DATA) ./luci/htdocs/luci-static/resources/easy_vless/auto.js $(1)/www/luci-static/resources/easy_vless/auto.js
 
 	$(INSTALL_DIR) $(1)/usr/share/luci/menu.d
 	$(INSTALL_DATA) ./luci/root/usr/share/luci/menu.d/luci-app-easy-vless.json $(1)/usr/share/luci/menu.d/luci-app-easy-vless.json
