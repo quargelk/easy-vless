@@ -2964,10 +2964,12 @@ msgid "Reason"
 msgstr "Причина"
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
+msgctxt "previous server"
 msgid "From"
 msgstr "Откуда"
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
+msgctxt "new server"
 msgid "To"
 msgstr "Куда"
 
@@ -3320,6 +3322,7 @@ msgid "Fingerprint"
 msgstr "Отпечаток"
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
+msgctxt "Reality"
 msgid "Public Key"
 msgstr "Публичный ключ"
 
@@ -3584,6 +3587,7 @@ msgid "Auto"
 msgstr "Авто"
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
+msgctxt "download route"
 msgid "Proxy"
 msgstr "Через прокси"
 

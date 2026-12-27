@@ -333,7 +333,7 @@ return view.extend({
 		if (!events.length)
 			return E('em', {}, _('No events since the router started.'));
 		const name = function(id, stored) { return id ? (uci.get(CONFIG, id, 'remarks') || stored || id) : '-'; };
-		const titles = [ _('Time'), _('Reason'), _('Result'), _('From'), _('To'), _('Latency') ];
+		const titles = [ _('Time'), _('Reason'), _('Result'), _('From', 'previous server'), _('To', 'new server'), _('Latency') ];
 		return E('table', { 'class': 'table ev-log' }, [
 			E('tr', { 'class': 'tr table-titles' }, titles.map(function(t) { return E('th', { 'class': 'th' }, t); }))
 		].concat(events.map(function(e) {
@@ -942,7 +942,7 @@ return view.extend({
 		o.depends('reality', '1');
 		o.depends('utls', '1');
 
-		o = s.option(form.Value, 'reality_publicKey', _('Public Key'));
+		o = s.option(form.Value, 'reality_publicKey', _('Public Key', 'Reality'));
 		o.modalonly = true;
 		o.depends('reality', '1');
 		o.validate = function(section_id, value) {
@@ -1182,7 +1182,7 @@ return view.extend({
 		o.modalonly = true;
 		o.value('', _('Auto'));
 		o.value('direct', _('Direct'));
-		o.value('proxy', _('Proxy'));
+		o.value('proxy', _('Proxy', 'download route'));
 
 		o = s.option(form.Flag, 'allowInsecure', _('Allow insecure nodes'),
 			_('Keep the allowInsecure flag of imported nodes (their TLS certificate is not verified). Off by default: such nodes are imported with certificate verification.'));

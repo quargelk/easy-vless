@@ -2963,10 +2963,12 @@ msgid "Reason"
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
+msgctxt "previous server"
 msgid "From"
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
+msgctxt "new server"
 msgid "To"
 msgstr ""
 
@@ -3319,6 +3321,7 @@ msgid "Fingerprint"
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
+msgctxt "Reality"
 msgid "Public Key"
 msgstr ""
 
@@ -3583,6 +3586,7 @@ msgid "Auto"
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
+msgctxt "download route"
 msgid "Proxy"
 msgstr ""
 
