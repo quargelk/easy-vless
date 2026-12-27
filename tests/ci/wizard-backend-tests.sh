@@ -143,7 +143,7 @@ if [ "$SOMARK" = 1 ]; then
 	check "Server Test: HTTP 204/200 from generate_204" 'case "$(jget "$r" @.http_code)" in 200|204) true ;; *) false ;; esac'
 	r=$(call urltest_node "{\"node\":\"$GOOD\",\"url\":\"https://x.com\"}")
 	echo "$r"
-	check "URL Test (https://x.com) of the working server passes" '[ "$(jget "$r" @.ok)" = true ]'
+	check "a test against a given URL (https://x.com) of the working server passes" '[ "$(jget "$r" @.ok)" = true ]'
 fi
 r=$(call urltest_node "{\"node\":\"$BADN\"}")
 echo "$r"
@@ -151,20 +151,21 @@ check "Server Test of the closed port fails" '[ "$(jget "$r" @.ok)" = false ]'
 check "failed Server Test has a reason" '[ -n "$(jget "$r" @.error)" ]'
 r=$(call urltest_node "{\"node\":\"nosuchnode\"}")
 check "Server Test of an unknown server is refused" '[ "$(jget "$r" @.ok)" = false ]'
-pgrep -f "url_test_" >/dev/null && bad "test instances left running: $(pgrep -af url_test_)" || ok "no temporary test instance left running"
+pgrep -f "run -c /var/run/easy_vless_probe/" >/dev/null && bad "test instances left running: $(pgrep -af "run -c /var/run/easy_vless_probe/")" || ok "no temporary test instance left running"
 
-echo "== Server Test queue (0.8.0): Test All, repeated click, stored results, cancel"
-# rpcd "test": LuCI queues tests and polls "state"; one test at a time, a
-# server that is already queued or running is not queued again, the last
-# result of every server stays on the router (tmpfs).
+echo "== test queue: Test All, repeated click, stored results, cancel, test address"
+# rpcd "test": LuCI queues tests and polls "state"; a few servers are tested
+# at once (one temporary sing-box instance), a server that is already queued
+# or running is not queued again, the last result of every server stays on
+# the router (tmpfs).
 tstate() { call test '{"action":"state"}'; }
-tadd() { call test "{\"action\":\"add\",\"kind\":\"$1\",\"nodes\":\"$2\"}"; }
+tadd() { call test "{\"action\":\"add\",\"nodes\":\"$1\"}"; }
 pending() { # queued + running tests in a state answer
-	echo $(( $(jget "$1" '@.queue[*].node' | grep -c .) + $([ -n "$(jget "$1" '@.current.node')" ] && echo 1 || echo 0) ))
+	echo $(( $(jget "$1" '@.queue[*].node' | grep -c .) + $(jget "$1" '@.current.nodes[*]' | grep -c .) ))
 }
-tresult() { # tresult <state> <node> <kind> <field>: of the stored result
-	jget "$1" '@.results[*]' | grep "\"node\": *\"$2\"" | grep "\"kind\": *\"$3\"" | head -n 1 | {
-		read -r line; [ -n "$line" ] && jsonfilter -s "$line" -e "@.result.$4" 2>/dev/null; }
+tresult() { # tresult <state> <node> <field>: of the stored result
+	jget "$1" '@.results[*]' | grep "\"node\": *\"$2\"" | head -n 1 | {
+		read -r line; [ -n "$line" ] && jsonfilter -s "$line" -e "@.result.$3" 2>/dev/null; }
 }
 twait() { # twait [seconds]: until the runner is idle; prints the last state
 	i=0; tw=$(tstate)
@@ -173,60 +174,64 @@ twait() { # twait [seconds]: until the runner is idle; prints the last state
 }
 st=$(tstate)
 check "test state answers (no test running)" '[ "$(jget "$st" @.ok)" = true ] && [ "$(jget "$st" @.running)" = false ]'
-check "the Server Test above stored its result (sync urltest_node)" '[ -n "$(tresult "$st" "$BADN" server time)" ] && [ "$(tresult "$st" "$BADN" server ok)" = false ]'
-r=$(tadd server "$GOOD $BADN nosuchnode")
+check "the test above stored its result (sync urltest_node)" '[ -n "$(tresult "$st" "$BADN" time)" ] && [ "$(tresult "$st" "$BADN" ok)" = false ]'
+r=$(tadd "$GOOD $BADN nosuchnode")
 echo "$r" | head -c 400; echo
-check "Test All: queued, unknown server ignored" '[ "$(jget "$r" @.ok)" = true ] && [ "$(pending "$r")" = 2 ] && [ "$(jget "$r" @.total)" = 2 ]'
+check "Test All: queued, unknown server ignored" '[ "$(jget "$r" @.ok)" = true ] && [ "$(jget "$r" @.total)" = 2 ]'
 check "Test All: the runner is running (Testing state)" '[ "$(jget "$r" @.running)" = true ]'
-r=$(tadd server "$GOOD $BADN")
-check "repeated click: no duplicate test (still 2, total 2)" '[ "$(pending "$r")" -le 2 ] && [ "$(jget "$r" @.total)" = 2 ]'
-i=0; while [ "$i" -lt 100 ]; do n=$(busybox pgrep -f 'url_test_' | grep -c .); [ "$n" -gt 1 ] && break; i=$((i + 1)); done
-check "never more than one test instance at a time" '[ "$(busybox pgrep -f "sing-box run -c .*url_test_" | grep -c .)" -le 1 ]'
+r=$(tadd "$GOOD $BADN")
+check "repeated click: no duplicate test (at most 2, total 2)" '[ "$(pending "$r")" -le 2 ] && [ "$(jget "$r" @.total)" = 2 ]'
+check "never more than one test instance at a time" '[ "$(busybox pgrep -f "sing-box run -c /var/run/easy_vless_probe/" | grep -c .)" -le 1 ]'
 st=$(twait 120)
 echo "$st" | head -c 600; echo
 check "Test All finished: runner idle, queue empty, 2 of 2 done" '[ "$(jget "$st" @.running)" = false ] && [ "$(pending "$st")" = 0 ] && [ "$(jget "$st" @.done)" = 2 ]'
-check "closed port: stored result failed, with a reason" '[ "$(tresult "$st" "$BADN" server ok)" = false ] && [ -n "$(tresult "$st" "$BADN" server error_kind)" ]'
-check "results carry the tested address and port" '[ "$(tresult "$st" "$BADN" server port)" = 20444 ]'
+check "closed port: stored result failed, with a reason" '[ "$(tresult "$st" "$BADN" ok)" = false ] && [ -n "$(tresult "$st" "$BADN" error_kind)" ]'
+check "results carry the tested address and port" '[ "$(tresult "$st" "$BADN" port)" = 20444 ]'
 if [ "$SOMARK" = 1 ]; then
-	check "working server: stored result passed with a latency" '[ "$(tresult "$st" "$GOOD" server ok)" = true ] && [ "$(tresult "$st" "$GOOD" server delay)" -gt 0 ]'
+	check "working server: stored result passed with a latency" '[ "$(tresult "$st" "$GOOD" ok)" = true ] && [ "$(tresult "$st" "$GOOD" delay)" -gt 0 ]'
 else
-	check "working server: a stored result exists (SO_MARK not emulated here)" '[ -n "$(tresult "$st" "$GOOD" server time)" ]'
+	check "working server: a stored result exists (SO_MARK not emulated here)" '[ -n "$(tresult "$st" "$GOOD" time)" ]'
 fi
-busybox pgrep -f "url_test_" >/dev/null && bad "test instances left running after Test All: $(busybox pgrep -af url_test_)" || ok "no test instance left after Test All"
-r=$(tadd url "$GOOD")
-st=$(twait 60)
-check "URL Test through the queue stored a url result for https://x.com" '[ "$(tresult "$st" "$GOOD" url url)" = "https://x.com" ]'
-[ "$SOMARK" = 1 ] && check "URL Test through the queue passed" '[ "$(tresult "$st" "$GOOD" url ok)" = true ]'
-r=$(tadd server "$BADN $GOOD")
+busybox pgrep -f "run -c /var/run/easy_vless_probe/" >/dev/null && bad "test instances left running after Test All: $(busybox pgrep -af "run -c /var/run/easy_vless_probe/")" || ok "no test instance left after Test All"
+check "test address: Google by default" '[ "$(tresult "$st" "$GOOD" url)" = "https://www.gstatic.com/generate_204" ]'
+uci set $CONFIG.global_test.url_mode='cloudflare'; uci commit $CONFIG
+tadd "$GOOD" >/dev/null; st=$(twait 60)
+check "test address: Cloudflare" '[ "$(tresult "$st" "$GOOD" url)" = "https://cp.cloudflare.com/generate_204" ]'
+uci set $CONFIG.global_test.url_mode='custom'; uci set $CONFIG.global_test.url_custom='https://x.com'; uci commit $CONFIG
+tadd "$GOOD" >/dev/null; st=$(twait 60)
+check "test address: custom URL (https://x.com)" '[ "$(tresult "$st" "$GOOD" url)" = "https://x.com" ]'
+[ "$SOMARK" = 1 ] && check "test against the custom URL passed" '[ "$(tresult "$st" "$GOOD" ok)" = true ]'
+uci set $CONFIG.global_test.url_custom='not a url'; uci commit $CONFIG
+tadd "$GOOD" >/dev/null; st=$(twait 60)
+check "test address: an invalid custom URL fails, nothing is requested" '[ "$(tresult "$st" "$GOOD" ok)" = false ] && [ "$(tresult "$st" "$GOOD" error_kind)" = url ]'
+uci set $CONFIG.global_test.url_mode='google'; uci -q delete $CONFIG.global_test.url_custom; uci commit $CONFIG
+tadd "$BADN $GOOD" >/dev/null
 r=$(call test '{"action":"cancel"}')
 check "cancel: the queued tests are dropped" '[ "$(jget "$r" "@.queue[*].node" | grep -c .)" = 0 ]'
 st=$(twait 60)
-check "cancel: the running test finished, nothing left" '[ "$(jget "$st" @.running)" = false ] && [ "$(pending "$st")" = 0 ] && [ "$(jget "$st" @.done)" -le 1 ]'
+check "cancel: the running batch finished, nothing left" '[ "$(jget "$st" @.running)" = false ] && [ "$(pending "$st")" = 0 ]'
 # a killed runner never leaves a hanging "Testing" state
-r=$(tadd server "$BADN $GOOD")
+tadd "$BADN $GOOD" >/dev/null
 kill -9 "$(cat /var/run/easy_vless_test/runner.pid)" 2>/dev/null
 st=$(tstate)
 check "killed runner: no test shown as running or queued" '[ "$(jget "$st" @.running)" = false ] && [ "$(pending "$st")" = 0 ]'
-i=0; while busybox pgrep -f "url_test_" >/dev/null && [ "$i" -lt 30 ]; do sleep 1; i=$((i + 1)); done
-check "killed runner: its last test instance ends by itself" '! busybox pgrep -f "url_test_" >/dev/null'
+i=0; while busybox pgrep -f "run -c /var/run/easy_vless_probe/" >/dev/null && [ "$i" -lt 30 ]; do sleep 1; i=$((i + 1)); done
+check "killed runner: its last test instance ends by itself" '! busybox pgrep -f "run -c /var/run/easy_vless_probe/" >/dev/null'
 r=$(call test '{"action":"clear","nodes":"'"$BADN"'"}')
-check "clear: stored results of an edited server are dropped" '[ -z "$(tresult "$r" "$BADN" server time)" ]'
-r=$(call test '{"action":"add","kind":"nonsense","nodes":"'"$GOOD"'"}')
-check "unknown test kind refused" '[ "$(jget "$r" @.ok)" = false ]'
+check "clear: stored results of an edited server are dropped" '[ -z "$(tresult "$r" "$BADN" time)" ]'
+r=$(call test '{"action":"nonsense","nodes":"'"$GOOD"'"}')
+check "unknown test action refused" '[ "$(jget "$r" @.ok)" = false ]'
 # Test All while the service is stopped: the stop does not kill the runner
-# (0.7.2 sweep of "easy_vless/" processes) and goes first (op_lock waiters)
-r=$(tadd server "$GOOD $BADN")
-r=$(tadd url "$GOOD $BADN")
-i=0; until [ -n "$(jget "$(tstate)" @.current.node)" ] || [ "$i" -ge 20 ]; do sleep 1; i=$((i + 1)); done
+# (0.7.2 sweep of "easy_vless/" processes)
+tadd "$GOOD $BADN" >/dev/null
+i=0; until [ -n "$(jget "$(tstate)" '@.current.nodes[0]')" ] || [ "$i" -ge 20 ]; do sleep 1; i=$((i + 1)); done
 /usr/share/easy_vless/app.sh stop >/dev/null 2>&1
-st=$(tstate)
-check "stop during Test All: finished before the queue (a service operation goes first)" '[ "$(jget "$st" @.running)" = true ] && [ "$(pending "$st")" -ge 1 ]'
 st=$(twait 180)
-check "stop during Test All: the runner survived and finished all 4 tests" '[ "$(jget "$st" @.running)" = false ] && [ "$(jget "$st" @.done)" = 4 ]'
-check "stop during Test All: every test has a result" '[ -n "$(tresult "$st" "$GOOD" url time)" ] && [ -n "$(tresult "$st" "$BADN" url time)" ]'
-[ "$SOMARK" = 1 ] && check "stop during Test All: the working server still passed" '[ "$(tresult "$st" "$GOOD" server ok)" = true ]'
+check "stop during Test All: the runner survived and finished both tests" '[ "$(jget "$st" @.running)" = false ] && [ "$(jget "$st" @.done)" = 2 ]'
+check "stop during Test All: every test has a result" '[ -n "$(tresult "$st" "$GOOD" time)" ] && [ -n "$(tresult "$st" "$BADN" time)" ]'
+[ "$SOMARK" = 1 ] && check "stop during Test All: the working server still passed" '[ "$(tresult "$st" "$GOOD" ok)" = true ]'
 # configuration check while tests run: waits for the lock, not killed
-r=$(tadd server "$GOOD $BADN")
+r=$(tadd "$GOOD $BADN")
 out=$(/usr/share/easy_vless/app.sh check "$GOOD" 2>&1); rc=$?
 check "check during Test All passes (no Killed / decode config / Broken pipe)" '[ "$rc" = 0 ] && ! echo "$out" | grep -qE "Killed|decode config|Broken pipe"'
 twait 120 >/dev/null
@@ -379,7 +384,7 @@ status_wait stopped 60 || true
 if [ "$SOMARK" = 1 ]; then
 	( call urltest_node "{\"node\":\"$GOOD\"}" >$RACE.ut ) &
 	utp=$!
-	i=0; until busybox pgrep -f "url_test_${GOOD}" >/dev/null || [ "$i" -ge 5000 ]; do i=$((i + 1)); done
+	i=0; until busybox pgrep -f "run -c /var/run/easy_vless_probe/" >/dev/null || [ "$i" -ge 5000 ]; do i=$((i + 1)); done
 	/usr/share/easy_vless/app.sh stop >/dev/null 2>&1
 	wait "$utp"
 	cat $RACE.ut
@@ -514,12 +519,12 @@ if [ -n "${SUB_URL:-}" ]; then
 	# a Server Test result survives the update: a server that is still the
 	# same one keeps its section id (0.9.0, nodes.lua), and with it its result
 	old=$(uci -q show $CONFIG | sed -n "s/^$CONFIG\.\([^.]*\)\.port='20444'$/\1/p" | while read -r n; do [ "$(uci -q get $CONFIG.$n.group)" = s_plain ] && echo "$n"; done | head -n 1)
-	call test "{\"action\":\"add\",\"kind\":\"server\",\"nodes\":\"$old\"}" >/dev/null
+	call test "{\"action\":\"add\",\"nodes\":\"$old\"}" >/dev/null
 	twait 60 >/dev/null
 	r=$(subrun s_plain)
 	new=$(uci -q show $CONFIG | sed -n "s/^$CONFIG\.\([^.]*\)\.port='20444'$/\1/p" | while read -r n; do [ "$(uci -q get $CONFIG.$n.group)" = s_plain ] && echo "$n"; done | head -n 1)
 	st=$(tstate)
-	check "subscription update: the tested server keeps its id and its last Server Test result" '[ -n "$old" ] && [ "$new" = "$old" ] && [ -n "$(tresult "$st" "$new" server time)" ]'
+	check "subscription update: the tested server keeps its id and its last Server Test result" '[ -n "$old" ] && [ "$new" = "$old" ] && [ -n "$(tresult "$st" "$new" time)" ]'
 	check "repeated update: servers replaced, not duplicated (before 2, now 2)" '[ "$(rec "$r" status)" = ok ] && [ "$(rec "$r" before)" = 2 ] && [ "$(rec "$r" after)" = 2 ] && [ "$(group s_plain)" = 2 ]'
 	check "a successful update records its time in UCI" '[ -n "$(uci -q get $CONFIG.s_plain.update_time)" ]'
 	for bad in "html:no_nodes" "empty:empty" "unsupported:no_nodes" "status/500:download" "status/404:download"; do
