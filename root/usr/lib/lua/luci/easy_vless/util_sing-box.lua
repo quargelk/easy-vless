@@ -1650,6 +1650,16 @@ function gen_config(var)
 		})
 	end
 
+	-- a DNS server of a blocked target (the remote DNS follows Default):
+	-- sing-box has no "block" outbound and would not start without one. A
+	-- proxy that nothing listens on keeps the queries from leaving.
+	for _, server in ipairs(dns and dns.servers or {}) do
+		if server.detour == "block" then
+			table.insert(outbounds, { type = "socks", tag = "block", server = "127.0.0.1", server_port = 1 })
+			break
+		end
+	end
+
 	if next(rule_set_table) then
 		route.rule_set = {}
 		for k, v in pairs(rule_set_table) do
