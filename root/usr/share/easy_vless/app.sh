@@ -183,7 +183,18 @@ kill_main_pid() {
 		# process that still runs one of our own configs under $TMP_PATH.
 		local match="${cfg:-${TMP_PATH}/}"
 		case "$cmdline" in
-			*"$match"*) kill -9 "$pid" >/dev/null 2>&1 ;;
+			*"$match"*)
+				# let it end by itself first: sing-box saves its FakeDNS
+				# position on exit, and without it addresses already given
+				# to clients are handed out again for other names
+				local i
+				kill -TERM "$pid" >/dev/null 2>&1
+				for i in 1 2 3; do
+					[ -d "/proc/$pid" ] || break
+					sleep 1
+				done
+				kill -9 "$pid" >/dev/null 2>&1
+				;;
 		esac
 	fi
 	rm -f "$EV_PID_FILE"
@@ -357,7 +368,9 @@ run_singbox() {
 	json_add_string "loglevel" "${loglevel}"
 
 	[ -n "$flag" ] && {
-		busybox pgrep -af "$TMP_BIN_PATH" | awk -v P1="${flag}" 'BEGIN{IGNORECASE=1}$0~P1{print $1}' | xargs kill -9 >/dev/null 2>&1
+		# not the dnsmasq copy of this flag (run_copy_dnsmasq): "app.sh reload"
+		# replaces sing-box only, and the clients' DNS goes through that copy
+		busybox pgrep -af "$TMP_BIN_PATH" | awk -v P1="${flag}" 'BEGIN{IGNORECASE=1}$0~P1 && $0!~("/dnsmasq_" P1 " "){print $1}' | xargs kill -9 >/dev/null 2>&1
 		json_add_string "flag" "${flag}"
 	}
 	[ -n "$socks_address" ] && [ -n "$socks_port" ] && {
