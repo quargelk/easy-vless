@@ -18,6 +18,7 @@ TEST=/usr/share/easy_vless/test.sh
 DIAG=/usr/share/easy_vless/diag.lua
 BACKUP=/usr/share/easy_vless/backup.lua
 UPDATE=/usr/share/easy_vless/update.sh
+FAILOVER=/usr/share/easy_vless/failover.lua
 # last result of every subscription update (subscribe.lua, tmpfs)
 SUB_STATE_DIR=/var/run/${CONFIG}_sub
 SERVER_TEST_URL=https://www.gstatic.com/generate_204
@@ -138,15 +139,12 @@ method_stop() {
 	json_dump
 }
 
-# Server Test: PassWall2's test.sh starts a temporary sing-box SOCKS instance
-# for the node (its real VLESS outbound) and fetches
-# https://www.gstatic.com/generate_204 through it with curl (test.sh
-# url_test_json: result, latency and the real error reason). The result is
-# also stored as the server's last Server Test / URL Test result (see
-# method_test).
+# Test one server now (test.sh url_test_json: the same temporary instance as
+# Test All and Automatic Failover; result, latency and the real error). The
+# optional url (plain http(s) only) replaces the configured test URL. The
+# result is also stored as the server's last result (see method_test).
 method_urltest_node() {
-	local node="$1" url="$2" out kind=server
-	# Optional url (0.5.0, per-node URL Test): only plain http(s) URLs.
+	local node="$1" url="$2" out
 	if [ -n "$url" ] && ! printf '%s' "$url" | grep -Eq '^https?://[A-Za-z0-9._~:/?#@!$&()*+,;=%-]+$'; then
 		json_init
 		json_add_boolean "ok" 0
@@ -154,31 +152,27 @@ method_urltest_node() {
 		json_dump
 		return
 	fi
-	[ -n "$url" ] && kind=url
 	# test.sh answers "Unknown server." for an id that is not a node
 	valid_id "$node" || node=""
 	out=$($TEST url_test_json "$node" "$url")
 	case "$out" in
-		"{"*) ;;
-		*) json_init; json_add_boolean "ok" 0; json_add_string "error" "The test did not return a result."; json_dump; return ;;
+		"{"*) echo "$out" ;;
+		*) json_init; json_add_boolean "ok" 0; json_add_string "error" "The test did not return a result."; json_dump ;;
 	esac
-	echo "$out"
-	[ -n "$node" ] && [ "$(uci -q get "${CONFIG}.${node}")" = "nodes" ] && $TEST test_store "$node" "$kind" "$out"
 }
 
-# test <action> [kind] [nodes] (0.8.0): the Server Test / URL Test queue of
-# test.sh - LuCI queues tests and polls "state"; a test of a server that is
-# already queued or running is not started twice, and tests run one after
-# another (never one sing-box instance per server at once).
-#   state             queue, running test, progress, last result per server
-#   add kind nodes    queue tests (kind server|url, nodes: ids separated by spaces)
-#   cancel            drop the queued tests (the running one finishes)
-#   clear nodes       forget the stored results of these servers (edited)
+# test <action> [nodes]: the test queue of test.sh - LuCI queues tests and
+# polls "state"; a server that is already queued or being tested is not
+# tested twice.
+#   state       queue, running batch, progress, last result per server
+#   add nodes   queue tests (node ids separated by spaces)
+#   cancel      drop the queued tests (the running batch finishes)
+#   clear nodes forget the stored results of these servers (edited)
 method_test() {
-	local action="$1" kind="$2" nodes="$3"
+	local action="$1" nodes="$2"
 	case "$action" in
 		state) $TEST queue_state ;;
-		add) (set -f; $TEST queue_add "$kind" $nodes) ;;
+		add) (set -f; $TEST queue_add $nodes) ;;
 		cancel) $TEST queue_cancel ;;
 		clear) (set -f; $TEST result_clear $nodes) ;;
 		*) json_init; json_add_boolean "ok" 0; json_add_string "error" "Unknown action."; json_dump ;;
@@ -364,6 +358,7 @@ method_import() {
 	local ids_before=$(node_ids)
 	mark=$(log_lines)
 	printf '%s\n' "$links" > "$LINKS_FILE"
+	rm -f "$LINKS_FILE.exists"
 	# subscribe.lua reads $LINKS_FILE and deletes it; an empty group name keeps
 	# manually imported nodes ungrouped (add_mode=1).
 	out=$(lua $SUBSCRIBE add "" 2>&1)
@@ -371,7 +366,12 @@ method_import() {
 	rm -f "$LINKS_FILE"
 	after=$(count_nodes)
 	newlog=$(log_since "$mark")
-	skipped=$((found - (after - before)))
+	# links of servers that are in the list already (subscribe.lua)
+	local existing=$(cat "$LINKS_FILE.exists" 2>/dev/null)
+	rm -f "$LINKS_FILE.exists"
+	local known=0 id
+	for id in $existing; do known=$((known + 1)); done
+	skipped=$((found - (after - before) - known))
 	[ "$skipped" -ge 0 ] || skipped=0
 	json_add_int "code" "$code"
 	json_add_int "found" "$found"
@@ -379,8 +379,11 @@ method_import() {
 	json_add_int "skipped" "$skipped"
 	json_add_string "output" "$out"
 	json_add_string "log" "$newlog"
+	json_add_int "known" "$known"
+	json_add_array "existing"
+	for id in $existing; do json_add_string "" "$id"; done
+	json_close_array
 	# Parsed result of every new node, so LuCI can show what was imported.
-	local id
 	json_add_array "nodes"
 	for id in $(node_ids); do
 		case " $(echo $ids_before) " in *" $id "*) continue ;; esac
@@ -512,8 +515,82 @@ method_subscribe() {
 #                      then the service is stopped (no main node left) or
 #                      restarted (it was running with one of the servers)
 #   restore id [key]   subscription id: forget one / all of its deleted nodes
+# nodes favorite <id> <0|1>: mark a server for Automatic Failover (the heart
+# of the Node List). One option of the server; nothing is restarted. A
+# subscription update keeps it (subscribe.lua, nodes.lua).
+method_favorite() {
+	local id="$1" value="$2" option="${3:-favorite}" error=
+	if ! valid_id "$id" || [ "$(uci -q get ${CONFIG}.${id})" != nodes ]; then
+		error=unknown
+	elif sub_busy; then
+		error=busy
+	else
+		case "$value" in
+			1) uci -q set ${CONFIG}.${id}.${option}=1 ;;
+			0) uci -q delete ${CONFIG}.${id}.${option} ;;
+			*) error=action ;;
+		esac
+	fi
+	[ -z "$error" ] && ! uci -q commit ${CONFIG} && error=commit
+	json_init
+	json_add_boolean "ok" "$([ -z "$error" ] && echo 1 || echo 0)"
+	[ -n "$error" ] && json_add_string "error" "$error"
+	json_dump
+}
+
+# failover_status: Automatic Selection (failover.lua): settings in effect,
+# state, last check, last switch, event log.
+method_failover_status() {
+	if [ ! -f "$FAILOVER" ]; then
+		echo '{"ok":false,"error":"not_installed"}'
+		return
+	fi
+	lua "$FAILOVER" status 2>/dev/null || echo '{"ok":false,"error":"failed"}'
+}
+
+# failover <action> [value]: Automatic Selection (failover.lua).
+#   apply            the settings were saved: start / stop the service and give
+#                    the running instance the matching configuration
+#   enable [keys]    switch on and route these targets through Automatic
+#   targets <keys>   route more targets through Automatic
+#   disable restore|keep
+#   select <id>      use this server now
+#   pause | resume | best | next
+method_failover() {
+	if [ ! -f "$FAILOVER" ]; then
+		echo '{"ok":false,"error":"not_installed"}'
+		return
+	fi
+	case "$2" in
+		*[!A-Za-z0-9_,]*)
+			echo '{"ok":false,"error":"unknown"}'
+			return
+		;;
+	esac
+	case "$1" in
+		apply)
+			[ -x /etc/init.d/easy_vless_failover ] && /etc/init.d/easy_vless_failover restart >/dev/null 2>&1
+			run_detached lua "$FAILOVER" apply
+			echo '{"ok":true}'
+		;;
+		enable|targets|disable|select|pause|resume)
+			lua "$FAILOVER" "$1" "$2" 2>/dev/null || echo '{"ok":false,"error":"failed"}'
+		;;
+		best|next)
+			lua "$FAILOVER" command "$1" 2>/dev/null || echo '{"ok":false,"error":"failed"}'
+		;;
+		*) echo '{"ok":false,"error":"action"}' ;;
+	esac
+}
+
 method_nodes() {
 	local action="$1" id="$2" key="$3" out ok stop service=none running ids
+	case "$action" in
+		# one click, stored at once: ♥ and the check boxes of Automatic
+		# Selection -> Custom
+		favorite) method_favorite "$id" "$key" favorite; return ;;
+		candidate) method_favorite "$id" "$key" auto_candidate; return ;;
+	esac
 	json_init
 	case "$action" in
 		delete|delete_all|delete_all_plan|restore) ;;
@@ -539,7 +616,7 @@ method_nodes() {
 		json_dump
 		return
 	fi
-	# queued Server Tests of servers that are about to disappear
+	# queued tests of servers that are about to disappear
 	[ "$action" = "delete_all" ] && $TEST queue_cancel >/dev/null 2>&1
 	out=$(lua $SUBSCRIBE "$action" "$id" "$key" 2>/dev/null)
 	case "$out" in
@@ -695,7 +772,9 @@ case "$1" in
 		json_add_object "import"; json_add_string "links" "string"; json_close_object
 		json_add_object "subscribe"; json_add_string "action" "string"; json_add_string "id" "string"; json_close_object
 		json_add_object "urltest_node"; json_add_string "node" "string"; json_add_string "url" "string"; json_close_object
-		json_add_object "test"; json_add_string "action" "string"; json_add_string "kind" "string"; json_add_string "nodes" "string"; json_close_object
+		json_add_object "test"; json_add_string "action" "string"; json_add_string "nodes" "string"; json_close_object
+		json_add_object "failover_status"; json_close_object
+		json_add_object "failover"; json_add_string "action" "string"; json_add_string "value" "string"; json_close_object
 		json_add_object "resources"; json_close_object
 		json_add_object "groups"; json_close_object
 		json_add_object "group_test"; json_add_string "group" "string"; json_close_object
@@ -734,8 +813,13 @@ case "$1" in
 				method_urltest_node "$node" "$url"
 			;;
 			test)
-				json_load "$input"; json_get_var action action; json_get_var kind kind; json_get_var nodes nodes
-				method_test "$action" "$kind" "$nodes"
+				json_load "$input"; json_get_var action action; json_get_var nodes nodes
+				method_test "$action" "$nodes"
+			;;
+			failover_status) method_failover_status ;;
+			failover)
+				json_load "$input"; json_get_var action action; json_get_var value value
+				method_failover "$action" "$value"
 			;;
 			resources) method_resources ;;
 			groups) method_groups ;;

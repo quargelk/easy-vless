@@ -223,5 +223,49 @@ check("dangling: detects a missing main node, target and group member",
 	#N.dangling({ section("global", { [".type"] = "global", node = "gone" }), section("R", { [".type"] = "shunt_rules" }),
 		section("main_router", { protocol = "_shunt", default_node = "gone", R = "gone" }), section("g", { protocol = "_urltest", urltest_node = { "gone" } }) }) == 4)
 
+-- ---------------------------------------------------------------- favorites (1.3.0)
+local function sub(id, name, addr, extra)
+	return section(id, vless(name, addr, extra))
+end
+local function update(existing, incoming, memory)
+	local ids = N.merge(existing, incoming)
+	local flags, out = N.carry_favorites(existing, incoming, ids, memory)
+	local after = {}
+	for i, node in ipairs(incoming) do
+		local copy = {}
+		for k, v in pairs(node) do copy[k] = v end
+		copy[".name"], copy[".type"] = ids[i] or ("new" .. i), "nodes"
+		copy.favorite = flags[i] and "1" or nil
+		after[i] = copy
+	end
+	return after, out, flags, ids
+end
+local function favorites(list)
+	local t = {}
+	for _, s in ipairs(list) do
+		if s.favorite == "1" then t[#t + 1] = s[".name"] .. ":" .. s.remarks end
+	end
+	table.sort(t)
+	return table.concat(t, ",")
+end
+
+local have = { sub("s1", "Finland", "fi.example.net", { favorite = "1" }), sub("s2", "Germany", "de.example.net"), sub("s3", "Finland", "fi2.example.net") }
+local after = update(have, { vless("Germany", "de.example.net"), vless("Finland", "fi2.example.net"), vless("Finland", "fi.example.net") })
+check("favorite: kept after the provider reordered the list", favorites(after) == "s1:Finland")
+check("favorite: a server with the same name is not marked by mistake", after[2].favorite == nil and after[2][".name"] == "s3")
+after = update(have, { vless("Finland 12 GB left", "fi.example.net"), vless("Germany", "de.example.net") })
+check("favorite: kept when the server is renamed", favorites(after) == "s1:Finland 12 GB left")
+after = update(have, { vless("Finland", "fi.example.net", { uuid = "00000000-0000-4000-8000-000000000009" }), vless("Germany", "de.example.net") })
+check("favorite: kept when the connection parameters change (same name, address, port)", favorites(after) == "s1:Finland")
+after = update(have, { vless("Germany", "de.example.net"), vless("Japan", "jp.example.net") })
+check("favorite: a new server is not marked", favorites(after) == "")
+local _, memory = update(have, { vless("Germany", "de.example.net") })
+check("favorite: a server the provider dropped is remembered", #memory == 1 and N.excluded_map(memory)[N.key(vless("Finland", "fi.example.net"))] == "Finland")
+local back, left = update({ sub("s2", "Germany", "de.example.net") }, { vless("Germany", "de.example.net"), vless("Finland", "fi.example.net") }, memory)
+check("favorite: marked again when it comes back, then forgotten", favorites(back) == "new2:Finland" and #left == 0)
+local twice = update({ sub("s1", "A", "fi.example.net", { favorite = "1" }), sub("s2", "B", "fi.example.net") },
+	{ vless("B", "fi.example.net"), vless("A", "fi.example.net") })
+check("favorite: two entries with one address keep their own mark", favorites(twice) == "s1:A")
+
 print(string.format("\n===== node list state: %d passed, %d failed =====", pass, fail))
 os.exit(fail == 0 and 0 or 1)

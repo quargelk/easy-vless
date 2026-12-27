@@ -164,9 +164,13 @@ end
 
 -- ---------------------------------------------------------------- names for the user
 
+-- The server of Main Router -> Default (or the main server): the one
+-- Automatic Failover has selected.
 local function name_target(t)
 	if type(t) ~= "table" then return t end
 	if t.kind == "server" then
+		-- the Automatic selector: the server in use now
+		if t.failover then t.id = api.uci_get_c("failover", "active_node") or t.id end
 		t.name = node_name(t.id)
 	elseif t.kind == "group" then
 		t.name = node_name(t.id)
@@ -448,7 +452,7 @@ local function selected_node(all)
 	end
 	local function proxy(id)
 		local n = id and byname[id]
-		return n and n[".type"] == "nodes" and (N.is_server(n) or n.protocol == "_urltest")
+		return n and n[".type"] == "nodes" and (N.is_server(n) or n.protocol == "_urltest" or n.protocol == "_auto")
 	end
 	local node = global and global.node
 	if not node or node == "" then return { kind = "none" } end
@@ -467,12 +471,19 @@ local function selected_node(all)
 		if not id then return { kind = "direct" } end
 	end
 	local n = byname[id]
+	-- the Automatic target: report the server it uses now
+	if n.protocol == "_auto" then
+		local auto = require "luci.easy_vless.auto"
+		id = auto.state(auto.sections(api.uci)).current
+		n = id and byname[id]
+		if not (n and N.is_server(n)) then return { kind = "missing", id = "automatic" } end
+	end
 	if n.protocol == "_urltest" then
 		local members = type(n.urltest_node) == "table" and #n.urltest_node or (n.urltest_node and 1 or 0)
 		return { kind = "group", id = id, name = n.remarks, members = members }
 	end
 	local res = { kind = "server", id = id, name = n.remarks, protocol = n.protocol }
-	local last = jsonc.parse(readfile(TEST_DIR .. "/r/" .. id .. ".server.json") or "")
+	local last = jsonc.parse(readfile(TEST_DIR .. "/r/" .. id .. ".json") or "")
 	-- a result made for another address (the server was edited) does not count
 	if type(last) == "table" and last.address == n.address and tostring(last.port) == tostring(n.port) then
 		res.test = { ok = last.ok and true or false, delay = last.delay, error_kind = last.error_kind, error = last.error,

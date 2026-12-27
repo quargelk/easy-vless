@@ -60,7 +60,7 @@ OLD_NODE=$(uci -q get ${CONFIG}.@global[0].node)
 uci set ${CONFIG}.@global[0].node="$NODE"
 uci commit ${CONFIG}
 
-info "Per-server URL test (temporary sing-box instance, service stopped)"
+info "Per-server test (temporary sing-box instance, service stopped)"
 ubus call luci.easy_vless urltest_node "{\"node\":\"$NODE\"}"
 
 info "Config generation + sing-box check (no network changes)"

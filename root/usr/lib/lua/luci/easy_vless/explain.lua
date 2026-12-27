@@ -680,6 +680,15 @@ function M.describe_outbound(config, meta, tag)
 	end
 	if not ob then return { kind = "unknown", tag = tag } end
 	local ids = (meta and meta.outbounds) or {}
+	-- 1.3.0: the Automatic Failover selector is one server at a time, the
+	-- configured one (diag.lua names the one in use now)
+	if ob.type == "selector" and meta and meta.failover and meta.failover.selector == tag then
+		local current
+		for _, o in ipairs(config.outbounds or {}) do
+			if o.tag == ob.default then current = o end
+		end
+		return { kind = "server", tag = tag, id = ids[ob.default], type = current and current.type, failover = true }
+	end
 	if ob.type == "urltest" or ob.type == "selector" then
 		local members = {}
 		for _, t in ipairs(ob.outbounds or {}) do

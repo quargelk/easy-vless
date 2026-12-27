@@ -183,7 +183,18 @@ kill_main_pid() {
 		# process that still runs one of our own configs under $TMP_PATH.
 		local match="${cfg:-${TMP_PATH}/}"
 		case "$cmdline" in
-			*"$match"*) kill -9 "$pid" >/dev/null 2>&1 ;;
+			*"$match"*)
+				# let it end by itself first: sing-box saves its FakeDNS
+				# position on exit, and without it addresses already given
+				# to clients are handed out again for other names
+				local i
+				kill -TERM "$pid" >/dev/null 2>&1
+				for i in 1 2 3; do
+					[ -d "/proc/$pid" ] || break
+					sleep 1
+				done
+				kill -9 "$pid" >/dev/null 2>&1
+				;;
 		esac
 	fi
 	rm -f "$EV_PID_FILE"
@@ -357,7 +368,9 @@ run_singbox() {
 	json_add_string "loglevel" "${loglevel}"
 
 	[ -n "$flag" ] && {
-		busybox pgrep -af "$TMP_BIN_PATH" | awk -v P1="${flag}" 'BEGIN{IGNORECASE=1}$0~P1{print $1}' | xargs kill -9 >/dev/null 2>&1
+		# not the dnsmasq copy of this flag (run_copy_dnsmasq): "app.sh reload"
+		# replaces sing-box only, and the clients' DNS goes through that copy
+		busybox pgrep -af "$TMP_BIN_PATH" | awk -v P1="${flag}" 'BEGIN{IGNORECASE=1}$0~P1 && $0!~("/dnsmasq_" P1 " "){print $1}' | xargs kill -9 >/dev/null 2>&1
 		json_add_string "flag" "${flag}"
 	}
 	[ -n "$socks_address" ] && [ -n "$socks_port" ] && {
@@ -536,7 +549,7 @@ run_socks() {
 
 	if [ "$type" == "sing-box" ] || [ "$type" == "xray" ]; then
 		local protocol=$(config_n_get $node protocol)
-		if [ "$protocol" == "_balancing" ] || [ "$protocol" == "_shunt" ] || [ "$protocol" == "_iface" ] || [ "$protocol" == "_urltest" ]; then
+		if [ "$protocol" == "_balancing" ] || [ "$protocol" == "_shunt" ] || [ "$protocol" == "_iface" ] || [ "$protocol" == "_urltest" ] || [ "$protocol" == "_auto" ]; then
 			unset error_msg
 		fi
 	fi
@@ -1016,8 +1029,55 @@ acl_node() {
 			$APP_PATH/lease2hosts.sh > /dev/null 2>&1 &
 			log 2 "Dnsmasq[${dnsmasq_port}]:(127.0.0.1:${dns_listen_port})"
 		}
+		# 1.3.0: the arguments of the main instance, for "app.sh reload"
+		[ "${flag}" = "acl_default" ] && cp -f ${TMP_ACL_PATH}/acl_node_${nid} ${TMP_ACL_PATH}/main_args
 		rm -f ${TMP_ACL_PATH}/acl_node_${nid}
 	done
+}
+
+# Easy VLESS 1.3.0 ("app.sh reload", Automatic Failover): replace only the main
+# sing-box process with one for the current configuration. The firewall rules,
+# routes and dnsmasq stay, so while the process is replaced proxied
+# connections fail instead of going around the proxy. The new configuration is
+# checked first; if it is rejected or the new process dies, the previous one
+# runs on. Exit status 2: the main instance is not running.
+reload_main() {
+	local args="${TMP_ACL_PATH}/main_args" cfg node tables
+	get_config
+	eval_cache_var
+	cfg=$(get_cache_var "easy_vless_main_config")
+	[ -s "$EV_PID_FILE" ] && [ -s "$args" ] && [ -n "$cfg" ] && [ -s "$cfg" ] || return 2
+	node=$(config_n_get @global[0] node)
+	check_config "$node" || return 1
+
+	cp -f "$cfg" "${cfg}.prev"
+	cp -f "${cfg}.meta" "${cfg}.meta.prev" 2>/dev/null
+	export V2RAY_LOCATION_ASSET=$(config_n_get @global_rules[0] v2ray_location_asset "/usr/share/v2ray/")
+	export XRAY_LOCATION_ASSET=$V2RAY_LOCATION_ASSET
+	export ENABLE_DEPRECATED_GEOSITE=true
+	export ENABLE_DEPRECATED_GEOIP=true
+	ulimit -n 65535
+
+	kill_main_pid
+	QUEUE_RUN=0
+	if ! run_singbox $(cat "$args") node="$(config_n_get @global[0] node)" || ! write_main_pid || ! check_main_alive; then
+		log_i18n 0 "Easy VLESS: the reloaded configuration did not start; keeping the previous one."
+		kill_main_pid
+		mv -f "${cfg}.prev" "$cfg"
+		mv -f "${cfg}.meta.prev" "${cfg}.meta" 2>/dev/null
+		ln_run 0 "$SINGBOX_BIN" "sing-box" "${TMP_ACL_PATH}/acl_default.log" run -c "$cfg"
+		set_cache_var "easy_vless_main_config" "$cfg"
+		write_main_pid
+		return 1
+	fi
+	rm -f "${cfg}.prev" "${cfg}.meta.prev"
+	# the reload may run inside another service's cgroup: the instance does
+	# not belong to it
+	[ -f /sys/fs/cgroup/cgroup.procs ] && cat "$EV_PID_FILE" > /sys/fs/cgroup/cgroup.procs 2>/dev/null
+	# addresses of servers added since the start bypass the proxy
+	tables=$(get_cache_var "USE_TABLES")
+	[ -n "$tables" ] && $APP_PATH/${tables}.sh filter_direct_node_list >/dev/null 2>&1
+	log_i18n 0 "Easy VLESS: configuration reloaded."
 }
 
 start() {
@@ -1138,13 +1198,14 @@ stop() {
 	done
 	busybox pgrep -af "${CONFIG}/monitor\.sh" | xargs -r kill -9 >/dev/null 2>&1
 	busybox pgrep -f "sleep.*(6s|9s|58s)" | xargs -r kill -9 >/dev/null 2>&1
-	# test.sh (0.8.0): the Server Test queue runner and tests waiting for the
+	# test.sh (0.8.0): the test queue runner and tests waiting for the
 	# operation lock; their sing-box instances never run during a stop (op_lock)
 	# diag.lua (0.9.0): read-only diagnostics; killing it would only turn its
 	# answer into an empty one. backup.lua, update.sh: a restore, an import
 	# or an update (whose package upgrade stops the service) must never be
-	# cut off half-way.
-	busybox pgrep -af "${CONFIG}/" | awk '! /app\.sh|test\.sh|subscribe\.lua|diag\.lua|backup\.lua|update\.sh|tasks\.sh|server_app\.lua|ujail/{print $1}' | xargs -r kill -9 >/dev/null 2>&1
+	# cut off half-way. failover.lua (1.3.0): the Automatic Failover daemon
+	# (procd) restarts the service itself.
+	busybox pgrep -af "${CONFIG}/" | awk '! /app\.sh|test\.sh|failover\.lua|subscribe\.lua|diag\.lua|backup\.lua|update\.sh|tasks\.sh|server_app\.lua|ujail/{print $1}' | xargs -r kill -9 >/dev/null 2>&1
 	unset V2RAY_LOCATION_ASSET
 	unset XRAY_LOCATION_ASSET
 	unset SS_SYSTEM_DNS_RESOLVER_FORCE_BUILTIN
@@ -1349,6 +1410,33 @@ env_check() {
 }
 
 # "app.sh status": machine-readable runtime state for LuCI (JSON on stdout).
+# "app.sh probe_config <dir> \"<node>...\" \"<port>...\"": the temporary
+# instance of test.sh (server tests): <dir>/config.json and <dir>/meta.json,
+# checked with "sing-box check". Prints the sing-box binary. Exit status 3 =
+# no sing-box backend. The caller holds the operation lock.
+probe_config() {
+	local dir="$1" nodes="$2" ports="$3" n p bin="$SINGBOX_BIN"
+	[ -n "$bin" ] && [ -f "$UTIL_SINGBOX" ] || return 3
+	get_direct_dns
+	json_init
+	json_add_array "nodes"
+	for n in $nodes; do json_add_string "" "$n"; done
+	json_close_array
+	json_add_array "ports"
+	for p in $ports; do json_add_string "" "$p"; done
+	json_close_array
+	json_add_string "direct_dns_proto" "${DIRECT_DNS_PROTO}"
+	json_add_string "direct_dns_server" "${DIRECT_DNS_SERVER}"
+	json_add_string "direct_dns_port" "${DIRECT_DNS_PORT}"
+	json_add_string "meta_file" "${dir}/meta.json"
+	local _json_arg="$(json_dump)"
+	lua $UTIL_SINGBOX gen_probe_config "${_json_arg}" > "${dir}/config.json" || return 1
+	# no usable server: nothing to check or start
+	grep -q '"outbounds"' "${dir}/config.json" || { : > "${dir}/config.json"; echo "$bin"; return 0; }
+	"$bin" check --disable-color -c "${dir}/config.json" >"${dir}/check.log" 2>&1 || return 1
+	echo "$bin"
+}
+
 status_json() {
 	local pid=$(cat "$EV_PID_FILE" 2>/dev/null)
 	local running=0
@@ -1468,6 +1556,14 @@ check)
 	;;
 status)
 	status_json
+	;;
+probe_config)
+	probe_config "$@"
+	;;
+reload)
+	op_lock "the reload" || exit 1
+	trap op_unlock EXIT
+	reload_main
 	;;
 diag_config)
 	# a diagnostic waits only briefly: while a start or stop holds the lock

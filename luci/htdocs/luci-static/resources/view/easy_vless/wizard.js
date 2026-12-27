@@ -15,9 +15,9 @@
  *                subscribe_list) updated with rpcd "subscribe" (subscribe.lua,
  *                same as Node List -> Update); or a server already in Node List
  *   Server       one of the imported / subscribed / existing servers
- *   Test         Server Test, then URL Test: the test queue of the router
- *                (rpcd "test": temporary sing-box instance with the server's
- *                VLESS outbound, HTTPS to generate_204 and to https://x.com)
+ *   Test         the test queue of the router (rpcd "test": temporary
+ *                sing-box instance with the server's outbound, one request to
+ *                the test address of Node List through it)
  *   Routing      the prepared rules of the resource manifest (Rule Manage ->
  *                Add prepared rule, ev.applyTemplate) and the Main Router
  *                targets (main_router.<rule id>, main_router.default_node)
@@ -162,13 +162,12 @@ function serverRows(sid) {
 	];
 }
 
-function testLine(r, url) {
+function testLine(r) {
 	if (!r)
 		return E('em', {}, _('not tested yet'));
 	if (r.pending)
 		return E('span', { 'style': 'white-space:nowrap' }, [ E('span', { 'class': 'spinning', 'style': 'display:inline-block;width:1em' }, ' '), ' ', _('Testing…') ]);
-	if (r.skipped)
-		return E('em', {}, _('not run: the Server Test failed'));
+	const url = r.url || ev.testUrl();
 	if (r.ok)
 		return E('span', {}, [ ev.badge(_('PASS'), 'ok'), ' ', _('%d ms').format(r.delay), ' ',
 			E('small', { 'style': 'opacity:.7' }, 'HTTP ' + (r.http_code || '') + ' · ' + url) ]);
@@ -271,7 +270,9 @@ return view.extend({
 		else if (choice == 'basic') {
 			TEMPLATES.forEach(function(t) {
 				const ex = ev.rules().filter(function(r) { return (r.remarks || '') == t.remarks; })[0];
-				const target = (t.target == '@active') ? server : (t.target || '_direct');
+				/* "Default target": the rule follows Default, also when
+				 * Automatic Failover switches it */
+				const target = (t.target == '@active') ? '_default' : (t.target || '_direct');
 				ops.push({ kind: 'rule', t: t, id: ex ? ex['.name'] : null,
 					before: ex ? (uci.get(CONFIG, ROUTER, ex['.name']) || '') : null, target: target });
 			});
@@ -322,7 +323,7 @@ return view.extend({
 					note = _('new rule');
 				else if (op.before && op.before != op.target)
 					note = _('was: %s').format(ev.label(op.before));
-				rows.push([ op.t.remarks, E('span', {}, [ target(op.target), note ? E('small', { 'style': 'opacity:.7' }, ' (' + note + ')') : '' ]) ]);
+				rows.push([ op.t.remarks, E('span', {}, [ target(op.target == '_default' ? server : op.target), note ? E('small', { 'style': 'opacity:.7' }, ' (' + note + ')') : '' ]) ]);
 			}
 		});
 		/* other existing rules keep their targets */
@@ -678,14 +679,17 @@ return view.extend({
 			if (res.rpc_error)
 				throw new Error(_('The router did not answer: %s').format(res.error));
 			const n = L.toArray(res.nodes)[0];
-			if (!(res.added > 0) || !n)
+			/* a server that is in the list already is used, not added again */
+			const known = L.toArray(res.existing)[0];
+			const id = (n && res.added > 0) ? n.id : known;
+			if (!id)
 				throw new Error(_('The link was not accepted by the parser.') + (importReason(res) ? '\n' + importReason(res) : ''));
-			st.importedId = n.id;
+			st.importedId = (n && res.added > 0) ? id : null;
 			st.importedUrl = url;
 			st.source = 'vless';
-			st.candidates = [ n.id ];
-			st.serverId = n.id;
-			delete st.tests[n.id];
+			st.candidates = [ id ];
+			st.serverId = id;
+			delete st.tests[id];
 			return this.reloadUci();
 		}, this)).then(L.bind(function() {
 			this.busy = false;
@@ -836,7 +840,7 @@ return view.extend({
 					E('td', {}, input),
 					E('td', {}, [ E('strong', {}, g('remarks') || sid), E('div', {}, E('small', { 'style': 'opacity:.75' }, g('address') + ':' + g('port'))) ]),
 					E('td', { 'class': 'ev-wiz-hide-sm' }, transportText(sid) + ' · ' + securityText(sid)),
-					E('td', { 'id': 'ev-wiz-lat-' + sid }, ev.testCell(sid, 'server'))
+					E('td', { 'id': 'ev-wiz-lat-' + sid }, ev.testCell(sid))
 				]);
 				tr.addEventListener('click', function() {
 					st.serverId = sid;
@@ -850,7 +854,7 @@ return view.extend({
 			if (list.length > 1)
 				body.push(E('div', { 'style': 'margin-top:.5em;display:flex;gap:.5em;align-items:center;flex-wrap:wrap' }, [
 					this.button(_('Test All'), '', 'handleTestCandidates', 'ev-wiz-testall'),
-					E('small', { 'class': 'cbi-value-description', 'id': 'ev-wiz-testall-note' }, _('Optional: a Server Test of every server here, one after another, to see which ones answer.'))
+					E('small', { 'class': 'cbi-value-description', 'id': 'ev-wiz-testall-note' }, _('Optional: test every server here to see which ones answer.'))
 				]));
 		}
 		if (!this.serverOk(st.serverId) || list.indexOf(st.serverId) < 0)
@@ -865,15 +869,15 @@ return view.extend({
 	refreshNodeTests: function() {
 		this.candidates().forEach(function(sid) {
 			const el = document.getElementById('ev-wiz-lat-' + sid);
-			if (el) dom.content(el, ev.testCell(sid, 'server'));
+			if (el) dom.content(el, ev.testCell(sid));
 		});
 		const st = ev.testState;
 		const b = document.getElementById('ev-wiz-testall');
-		if (b) b.disabled = this.busy || (st.running && (st.queue.length > 0 || !!st.current));
+		if (b) b.disabled = this.busy || (st.running && (st.queue.length > 0 || st.current.length > 0));
 	},
 
 	handleTestCandidates: function() {
-		return ev.queueTests('server', this.candidates());
+		return ev.queueTests(this.candidates());
 	},
 
 	handleServerNext: function() {
@@ -888,28 +892,24 @@ return view.extend({
 		this.go(STEP_TEST);
 	},
 
-	/* ---------- step 4: server test, then URL test ---------- */
+	/* ---------- step 4: server test ---------- */
 
 	renderTest: function() {
 		const st = this.st;
 		const sid = st.serverId;
 		const t = st.tests[sid] || {};
 		const body = [
-			E('p', {}, _('Easy VLESS now connects through the server with a temporary sing-box instance: first the Server Test, then the URL Test (real HTTPS requests through the server connection, not only a TCP connect).')),
+			E('p', {}, _('Easy VLESS now connects through the server with a temporary sing-box instance (a real request through the server connection, not only a TCP connect).')),
 			kv(serverRows(sid)),
 			E('h4', {}, _('Result')),
 			kv([
-				[ _('Server Test'), E('span', { 'id': 'ev-wiz-servertest' }, testLine(t.server, ev.SERVER_TEST_URL)) ],
-				[ _('URL Test'), E('span', { 'id': 'ev-wiz-urltest' }, testLine(t.url, ev.URL_TEST_URL)) ]
+				[ _('Test'), E('span', { 'id': 'ev-wiz-servertest' }, testLine(t.server)) ]
 			])
 		];
 		const done = this.testsDone(t);
 		if (done) {
-			if (t.server.ok && t.url.ok)
+			if (t.server.ok)
 				body.push(E('div', { 'class': 'alert-message success', 'id': 'ev-wiz-verdict', 'data-verdict': 'ok' }, _('The server works.')));
-			else if (t.server.ok)
-				body.push(E('div', { 'class': 'alert-message warning', 'id': 'ev-wiz-verdict', 'data-verdict': 'warn' },
-					_('The server works, but %s did not answer through it. You can repeat the URL Test or continue.').format(ev.URL_TEST_URL)));
 			else
 				body.push(E('div', { 'class': 'alert-message error', 'id': 'ev-wiz-verdict', 'data-verdict': 'bad' }, [
 					E('p', {}, _('The server did not work. Check the link (address, port, UUID, Reality key), that the server is online, and the router\'s internet connection.')),
@@ -917,36 +917,31 @@ return view.extend({
 				]));
 		}
 		const failed = done && !t.server.ok;
-		/* entering the step starts the tests once (or waits for the running ones) */
+		/* entering the step starts the test once (or waits for the running one) */
 		if (!done && !this.busy)
 			window.setTimeout(L.bind(this.runTests, this, false), 0);
-		const right = [ this.backButton(), this.button(_('Repeat test'), '', 'handleRetest', 'ev-wiz-retest', !done) ];
-		if (done && t.server.ok && !t.url.ok)
-			right.push(this.button(_('Repeat URL Test'), '', 'handleRetestUrl', 'ev-wiz-retest-url'));
-		right.push(failed ? this.nextButton(_('Continue anyway'), 'handleNext') : this.nextButton(_('Next'), 'handleNext', !done));
 		return {
 			body: body,
 			left: [ this.cancelButton() ],
-			right: right
+			right: [ this.backButton(), this.button(_('Repeat test'), '', 'handleRetest', 'ev-wiz-retest', !done),
+				failed ? this.nextButton(_('Continue anyway'), 'handleNext') : this.nextButton(_('Next'), 'handleNext', !done) ]
 		};
 	},
 
 	testsDone: function(t) {
-		return !!(t && t.server && !t.server.pending && t.url && !t.url.pending);
+		return !!(t && t.server && !t.server.pending);
 	},
 
 	/* The result of a test that was running while this page was away. */
-	finishedMeanwhile: function(sid, kind, pending) {
-		const info = ev.testInfo(sid, kind);
-		if (info.state == 'testing' || info.state == 'queued')
+	finishedMeanwhile: function(sid, pending) {
+		if (ev.testBusy(sid))
 			return null;
-		const r = (ev.testState.results[sid] || {})[kind];
+		const r = ev.testState.results[sid];
 		return (r && pending && pending.since && r.time >= pending.since) ? r : null;
 	},
 
-	/* Server Test, then (only when it passed) URL Test. which: false = the
-	 * missing ones, 'all' = both again, 'url' = the URL Test again. */
-	runTests: function(which) {
+	/* again: false = only when there is no result yet. */
+	runTests: function(again) {
 		const st = this.st;
 		const sid = st.serverId;
 		if (this.busy || !sid)
@@ -954,35 +949,19 @@ return view.extend({
 		this.busy = true;
 		const now = Math.floor(Date.now() / 1000 - ev.testSkew) - 2;
 		const t = st.tests[sid] = st.tests[sid] || {};
-		/* kind -> the result to use: a finished result, one that finished
-		 * while this page was away, or null = run (or wait for) the test */
-		const pick = L.bind(function(kind, again) {
-			const cur = t[kind];
-			if (again || !cur || cur.skipped)
-				return null;
-			if (cur.pending)
-				return this.finishedMeanwhile(sid, kind, cur);
-			return cur;
-		}, this);
-		const server = pick('server', which == 'all');
-		const url = server ? pick('url', which == 'all' || which == 'url') : null;
-		t.server = server || { pending: true, since: (t.server && t.server.pending && t.server.since) || now };
-		t.url = url || { pending: true, since: (t.url && t.url.pending && t.url.since) || now };
+		/* a finished result, one that finished while this page was away,
+		 * or null = run (or wait for) the test */
+		const cur = t.server;
+		let done = null;
+		if (!again && cur)
+			done = cur.pending ? this.finishedMeanwhile(sid, cur) : cur;
+		t.server = done || { pending: true, since: (cur && cur.pending && cur.since) || now };
 		this.save();
 		this.redraw();
-		const step = server ? Promise.resolve(server) : ev.serverTest(sid);
-		return step.then(L.bind(function(r) {
+		return (done ? Promise.resolve(done) : ev.serverTest(sid)).then(function(r) {
 			t.server = r;
-			this.save();
-			if (this.st.step == STEP_TEST) this.redraw();
-			if (!r.ok)
-				return { skipped: true };
-			return url ? url : ev.nodeUrlTest(sid);
-		}, this)).then(L.bind(function(r) {
-			t.url = r;
-		}, this)).catch(function(e) {
-			if (t.server.pending) t.server = { ok: false, error: String(e) };
-			if (t.url.pending) t.url = { ok: false, error: String(e) };
+		}).catch(function(e) {
+			t.server = { ok: false, error: String(e) };
 		}).then(L.bind(function() {
 			this.busy = false;
 			this.save();
@@ -992,11 +971,7 @@ return view.extend({
 	},
 
 	handleRetest: function() {
-		return this.runTests('all');
-	},
-
-	handleRetestUrl: function() {
-		return this.runTests('url');
+		return this.runTests(true);
 	},
 
 	/* ---------- step 5: routing ---------- */
@@ -1047,7 +1022,6 @@ return view.extend({
 		const directProto = g('direct_dns_protocol', 'auto');
 		const res = function(r) {
 			if (!r || r.pending) return E('em', {}, _('not tested'));
-			if (r.skipped) return E('em', {}, _('not run'));
 			return r.ok ? E('span', {}, [ ev.badge(_('PASS'), 'ok'), ' ', _('%d ms').format(r.delay) ]) : ev.badge(_('FAIL'), 'bad');
 		};
 
@@ -1055,9 +1029,7 @@ return view.extend({
 		if (!t.server || t.server.pending)
 			warnings.push(_('The server was not tested.'));
 		else if (!t.server.ok)
-			warnings.push(_('The Server Test failed: Easy VLESS starts, but the traffic through this server will not work.'));
-		else if (t.url && !t.url.pending && !t.url.ok && !t.url.skipped)
-			warnings.push(_('The URL Test failed: %s did not answer through the server.').format(ev.URL_TEST_URL));
+			warnings.push(_('The test failed: Easy VLESS starts, but the traffic through this server will not work.'));
 		if (st.routing == 'all')
 			warnings.push(_('Everything goes through the server, also Russian sites.'));
 
@@ -1065,8 +1037,7 @@ return view.extend({
 			E('p', {}, _('Check the settings. Apply saves them, checks the configuration with sing-box and starts Easy VLESS.')),
 			E('h4', {}, _('Server')),
 			kv(serverRows(server).concat([
-				[ _('Server Test'), res(t.server) ],
-				[ _('URL Test'), res(t.url) ]
+				[ _('Test'), res(t.server) ]
 			])),
 			E('h4', {}, _('Routing')),
 			E('div', { 'id': 'ev-wiz-review-routing' }, kv(this.routingRows(st.routing, server))),
@@ -1284,7 +1255,7 @@ return view.extend({
 		else if (c.ok)
 			conn = E('span', {}, [ ev.badge(_('OK', 'connection check result'), 'ok'), ' ', E('small', {}, 'HTTP ' + c.http_code + ' · ' + (c.url || '')) ]);
 		else
-			conn = E('span', {}, [ ev.badge(_('no answer'), 'warn'), ' ', E('small', {}, _('%s did not answer (HTTP %s). Check the Server Test on Main.').format(c.url || ev.SERVER_TEST_URL, c.http_code || '000')) ]);
+			conn = E('span', {}, [ ev.badge(_('no answer'), 'warn'), ' ', E('small', {}, _('%s did not answer (HTTP %s). Test the server on Main.').format(c.url || ev.testUrl(), c.http_code || '000')) ]);
 		const g = function(k, d) { return uci.get(CONFIG, 'global', k) || d; };
 		const remoteProto = g('remote_dns_protocol', 'tcp');
 		return {

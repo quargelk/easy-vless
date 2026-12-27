@@ -84,6 +84,8 @@ function targetKind(t) {
 	if (t == '_direct') return 'direct';
 	if (t == '_blackhole') return 'block';
 	if (t == '_default') return 'default';
+	/* Automatic Selection always has a server or blocks: like a server */
+	if (t == ev.AUTOMATIC) return 'server';
 	if (ev.isServer(t)) return 'server';
 	if (ev.isGroup(t))
 		return L.toArray(uci.get(CONFIG, t, 'urltest_node')).some(function(id) { return ev.isServer(id); }) ? 'group' : 'empty_group';

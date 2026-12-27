@@ -27,7 +27,7 @@ Usage: sh install-remote.sh [options]
 
   --router ADDR   router address (asked when omitted, default 192.168.1.1)
   --port N        SSH port (default 22)
-  --version X     install this release, for example 1.3.0 (default: latest)
+  --version X     install this release, for example 1.4.0 (default: latest)
   --check         copy the files and run the checks only; install nothing
   --yes           replace dnsmasq with dnsmasq-full without asking
   -h, --help      show this help

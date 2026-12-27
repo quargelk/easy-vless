@@ -9,7 +9,8 @@
 					"groups",
 					"resources",
 					"wizard_state",
-					"diag"
+					"diag",
+					"failover_status"
 				]
 			},
 			"uci": [
@@ -25,6 +26,7 @@
 					"subscribe",
 					"urltest_node",
 					"test",
+					"failover",
 					"group_test",
 					"wizard",
 					"nodes",

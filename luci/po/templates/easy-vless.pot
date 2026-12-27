@@ -3,6 +3,421 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Project-Id-Version: luci-app-easy-vless\n"
 
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js luci/htdocs/luci-static/resources/easy_vless/common.js luci/htdocs/luci-static/resources/view/easy_vless/main.js luci/htdocs/luci-static/resources/view/easy_vless/rules.js luci/htdocs/luci-static/resources/view/easy_vless/wizard.js
+msgid "Default"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js luci/htdocs/luci-static/resources/easy_vless/common.js luci/htdocs/luci-static/resources/view/easy_vless/main.js
+msgid "Main node"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Automatic selection is not running: start Easy VLESS and check that something is routed to Automatic."
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js luci/htdocs/luci-static/resources/view/easy_vless/servers.js
+msgid "The action failed (%s)."
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "a URL Test group chooses its server itself"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "No rule names a server of its own."
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Not changed: %s."
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js luci/htdocs/luci-static/resources/easy_vless/common.js luci/htdocs/luci-static/resources/view/easy_vless/servers.js luci/htdocs/luci-static/resources/view/easy_vless/wizard.js
+msgid "Cancel"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "The checked entries will use Automatic: they all use the same server, and change it together. Domains, addresses, protocols and the order of the rules stay as they are; the previous targets are remembered."
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "There is no server to choose from yet. Mark servers with ♥ or choose another server source."
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgctxt "automatic selection"
+msgid "Disable"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Keep the current server"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Restore previous targets"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Disable automatic selection"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Nothing will point to Automatic afterwards."
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Previous targets: %s."
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Enable automatic selection…"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Enable automatic selection"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Enable"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Choose best now"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Change server now"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Resume"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Pause"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Use Automatic for more rules…"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Use Automatic for more rules"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js luci/htdocs/luci-static/resources/easy_vless/common.js luci/htdocs/luci-static/resources/view/easy_vless/wizard.js
+msgid "Apply"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Disable…"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "These entries have a server of their own and are not switched: %s."
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "There is no server to choose from. Mark servers with ♥ or choose another server source."
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "No events since the router started."
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Time"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Reason"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js luci/htdocs/luci-static/resources/view/easy_vless/main.js luci/htdocs/luci-static/resources/view/easy_vless/wizard.js
+msgid "Result"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgctxt "previous server"
+msgid "From"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgctxt "new server"
+msgid "To"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js luci/htdocs/luci-static/resources/easy_vless/common.js luci/htdocs/luci-static/resources/view/easy_vless/main.js luci/htdocs/luci-static/resources/view/easy_vless/servers.js
+msgid "Latency"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js luci/htdocs/luci-static/resources/easy_vless/common.js luci/htdocs/luci-static/resources/view/easy_vless/diagnostics.js luci/htdocs/luci-static/resources/view/easy_vless/main.js luci/htdocs/luci-static/resources/view/easy_vless/servers.js luci/htdocs/luci-static/resources/view/easy_vless/wizard.js
+msgid "%d ms"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "%d of %d selected"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js luci/htdocs/luci-static/resources/view/easy_vless/servers.js
+msgid "Search servers…"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "No servers yet."
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Monday"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Tuesday"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Wednesday"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Thursday"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Friday"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Saturday"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Sunday"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js luci/htdocs/luci-static/resources/view/easy_vless/main.js
+msgid "Automatic server selection"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "One server for everything that is routed to “Automatic”, chosen from your list of servers. It is tested with the address of “Server test”. Direct is never used instead of a server. Save or Save & Apply to change the settings."
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Selection"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "Schedule"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js luci/htdocs/luci-static/resources/view/easy_vless/settings.js
+msgid "Advanced"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Event log"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "State"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Selection mode"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Failover: another server only when the current one stops working or gets too slow. Best latency: compare all servers regularly and take the fastest. Scheduled: change at set times. Hybrid: combine them."
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Server source"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "The servers that may be chosen."
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Favorites only (♥)"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "All servers"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Custom selection"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "One subscription"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js luci/htdocs/luci-static/resources/view/easy_vless/servers.js luci/htdocs/luci-static/resources/view/easy_vless/wizard.js
+msgid "Subscription"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js luci/htdocs/luci-static/resources/view/easy_vless/maintenance.js luci/htdocs/luci-static/resources/view/easy_vless/servers.js
+msgid "Servers"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Watch the connection"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Test the current server and replace it when it fails or is too slow."
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Keep the latency low"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Compare all servers regularly and take a faster one."
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Change on a schedule"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Set the times on the Schedule tab."
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Latency threshold (ms)"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "A server above this latency counts as failed; 100-10000 ms."
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Check interval (seconds)"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "How often the current server is tested; 15-3600 seconds."
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Comparison interval (seconds)"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "How often all servers are tested; 60-86400 seconds."
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js luci/htdocs/luci-static/resources/view/easy_vless/servers.js
+msgid "Tolerance (ms)"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Switch only to a server that is faster by more than this; 0: any faster server."
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "No schedule: choose the Scheduled mode, or Hybrid with “Change on a schedule”."
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Repeat"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Every day"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "On chosen weekdays"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Every N minutes"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Every N hours"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "N"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "1-1440."
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Weekdays"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "None chosen: every day."
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Hours and minutes of the router clock, for example 02:00. Several times a day are possible."
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Enter a time as HH:MM."
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Action"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Fastest available"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Random other server"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Next in the list"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Always change the server"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "The current server is not chosen again when another one is available."
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Failure threshold"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Failed checks in a row before the delay starts; after a failed one the next follows in 10 seconds; 1-10."
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Reconnect delay (seconds)"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Wait and check once more before switching; 0-600 seconds."
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Switch cooldown (seconds)"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "After a switch, a slow server is not replaced again for this time (one that does not answer at all is); 0-3600 seconds."
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/auto.js
+msgid "Events"
+msgstr ""
+
 #: luci/htdocs/luci-static/resources/easy_vless/common.js
 msgid "RPC error: %s"
 msgstr ""
@@ -40,6 +455,11 @@ msgstr ""
 msgid "Default target"
 msgstr ""
 
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgctxt "routing target"
+msgid "Automatic"
+msgstr ""
+
 #: luci/htdocs/luci-static/resources/easy_vless/common.js luci/htdocs/luci-static/resources/view/easy_vless/diagnostics.js luci/htdocs/luci-static/resources/view/easy_vless/servers.js
 msgid "URL Test group"
 msgstr ""
@@ -49,15 +469,11 @@ msgid "Main Router (shunt)"
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "Automatic (chosen server)"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
 msgid "Block (blackhole)"
-msgstr ""
-
-#: luci/htdocs/luci-static/resources/easy_vless/common.js luci/htdocs/luci-static/resources/view/easy_vless/main.js
-msgid "Main node"
-msgstr ""
-
-#: luci/htdocs/luci-static/resources/easy_vless/common.js luci/htdocs/luci-static/resources/view/easy_vless/main.js luci/htdocs/luci-static/resources/view/easy_vless/rules.js luci/htdocs/luci-static/resources/view/easy_vless/wizard.js
-msgid "Default"
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/easy_vless/common.js
@@ -70,10 +486,6 @@ msgstr ""
 
 #: luci/htdocs/luci-static/resources/easy_vless/common.js
 msgid "Please wait…"
-msgstr ""
-
-#: luci/htdocs/luci-static/resources/easy_vless/common.js luci/htdocs/luci-static/resources/view/easy_vless/servers.js luci/htdocs/luci-static/resources/view/easy_vless/wizard.js
-msgid "Cancel"
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/easy_vless/common.js luci/htdocs/luci-static/resources/view/easy_vless/rules.js luci/htdocs/luci-static/resources/view/easy_vless/servers.js
@@ -241,10 +653,6 @@ msgstr ""
 msgid "Saved. Easy VLESS is stopped; the change applies on the next start."
 msgstr ""
 
-#: luci/htdocs/luci-static/resources/easy_vless/common.js luci/htdocs/luci-static/resources/view/easy_vless/wizard.js
-msgid "Apply"
-msgstr ""
-
 #: luci/htdocs/luci-static/resources/easy_vless/common.js
 msgid "none selected"
 msgstr ""
@@ -362,11 +770,7 @@ msgid "None yet."
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/easy_vless/common.js
-msgid "The temporary sing-box instance for this server did not start (%s). Run Check config for details."
-msgstr ""
-
-#: luci/htdocs/luci-static/resources/easy_vless/common.js
-msgid "no SOCKS listener"
+msgid "The temporary sing-box instance for this server did not start. Run Check config for details."
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/easy_vless/common.js
@@ -375,6 +779,10 @@ msgstr ""
 
 #: luci/htdocs/luci-static/resources/easy_vless/common.js
 msgid "no response within 5 s"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "The server name could not be resolved."
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/easy_vless/common.js
@@ -387,6 +795,18 @@ msgstr ""
 
 #: luci/htdocs/luci-static/resources/easy_vless/common.js
 msgid "Probe failed (HTTP %s)."
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "sing-box rejected the settings of this server. Run Check config for details."
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "This server cannot be tested with sing-box (unsupported protocol or transport)."
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "The custom test URL is invalid."
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/easy_vless/common.js
@@ -433,12 +853,8 @@ msgstr ""
 msgid "Queued"
 msgstr ""
 
-#: luci/htdocs/luci-static/resources/easy_vless/common.js luci/htdocs/luci-static/resources/view/easy_vless/diagnostics.js luci/htdocs/luci-static/resources/view/easy_vless/main.js luci/htdocs/luci-static/resources/view/easy_vless/servers.js luci/htdocs/luci-static/resources/view/easy_vless/wizard.js
-msgid "%d ms"
-msgstr ""
-
-#: luci/htdocs/luci-static/resources/easy_vless/common.js luci/htdocs/luci-static/resources/view/easy_vless/servers.js
-msgid "Passed"
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "Timeout"
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/easy_vless/common.js luci/htdocs/luci-static/resources/view/easy_vless/servers.js luci/htdocs/luci-static/resources/view/easy_vless/wizard.js
@@ -447,6 +863,211 @@ msgstr ""
 
 #: luci/htdocs/luci-static/resources/easy_vless/common.js luci/htdocs/luci-static/resources/view/easy_vless/servers.js
 msgid "Not tested"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js luci/htdocs/luci-static/resources/view/easy_vless/maintenance.js luci/htdocs/luci-static/resources/view/easy_vless/servers.js
+msgid "A subscription update is running; try again when it has finished."
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "The favorite could not be saved (%s)."
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "The selection could not be saved (%s)."
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "Best latency"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "Scheduled"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgctxt "selection mode"
+msgid "Hybrid"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "Failover"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgctxt "feature state"
+msgid "off"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "waiting: Easy VLESS is stopped"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "paused"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js luci/htdocs/luci-static/resources/view/easy_vless/servers.js luci/htdocs/luci-static/resources/view/easy_vless/wizard.js
+msgid "not running"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgctxt "feature state"
+msgid "active"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "check failed, watching"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "problem confirmed, waiting before the switch"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "slow, waiting for the cooldown"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "no suitable server, keeping the current one"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "no servers to choose from"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "standing by: you selected a server outside the list"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "nothing is routed to Automatic"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "waiting: Easy VLESS is not running"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "starting"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "Server unavailable"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "Latency threshold exceeded"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "Connection restored"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "No available candidates"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "Manual selection"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "Switch failed"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "The server was removed"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "The server is not in the list"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "A faster server"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgctxt "switch reason"
+msgid "Button"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "switched"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "selected by you"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "server kept"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "in %d s"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "in %d min"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "Automatic selection"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgctxt "automatic selection"
+msgid "Mode"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "Current server"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "Available servers"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "%d in the list, not checked yet"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "%d in the list; %d checked, %d answered"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "%d of %d answer"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "Last check"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "Next check"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "Next latency comparison"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "Next scheduled change"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "waiting for the time to be set"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "Last switch"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/easy_vless/common.js
+msgid "none yet"
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/easy_vless/common.js
@@ -535,10 +1156,6 @@ msgstr ""
 
 #: luci/htdocs/luci-static/resources/easy_vless/common.js
 msgid "deleted by you: %d"
-msgstr ""
-
-#: luci/htdocs/luci-static/resources/easy_vless/common.js luci/htdocs/luci-static/resources/view/easy_vless/maintenance.js luci/htdocs/luci-static/resources/view/easy_vless/servers.js
-msgid "A subscription update is running; try again when it has finished."
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/easy_vless/common.js
@@ -1128,8 +1745,8 @@ msgstr ""
 msgid "Selected node"
 msgstr ""
 
-#: luci/htdocs/luci-static/resources/view/easy_vless/diagnostics.js luci/htdocs/luci-static/resources/view/easy_vless/wizard.js
-msgid "Server Test"
+#: luci/htdocs/luci-static/resources/view/easy_vless/diagnostics.js luci/htdocs/luci-static/resources/view/easy_vless/servers.js
+msgid "Server test"
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/diagnostics.js
@@ -1342,7 +1959,7 @@ msgid "Not resolved: %s."
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/diagnostics.js
-msgid "This name is resolved by Remote DNS through the proxy: check the server (Server Test) and Remote DNS (Settings → DNS)."
+msgid "This name is resolved by Remote DNS through the proxy: test the server (Node List → Test) and check Remote DNS (Settings → DNS)."
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/diagnostics.js
@@ -1418,7 +2035,7 @@ msgid "%s did not answer: %s."
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/diagnostics.js
-msgid "It is reached through the proxy (%s): run Server Test for that server, or choose another Remote DNS."
+msgid "It is reached through the proxy (%s): test that server (Node List → Test), or choose another Remote DNS."
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/diagnostics.js
@@ -1514,7 +2131,7 @@ msgid "sing-box tests the servers of the group itself (Node List → URL Test li
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/diagnostics.js
-msgid "Not tested yet: run Server Test in Node List."
+msgid "Not tested yet: press Test in Node List."
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/diagnostics.js
@@ -1566,7 +2183,7 @@ msgid "The router reached the test site (HTTP %s)"
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/diagnostics.js
-msgid "The router could not reach the test site through Easy VLESS (%s). Check the server (Server Test) and DNS."
+msgid "The router could not reach the test site through Easy VLESS (%s). Test the server (Node List → Test) and check DNS."
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/diagnostics.js
@@ -1738,14 +2355,6 @@ msgstr ""
 msgid "Used by"
 msgstr ""
 
-#: luci/htdocs/luci-static/resources/view/easy_vless/main.js luci/htdocs/luci-static/resources/view/easy_vless/wizard.js
-msgid "Result"
-msgstr ""
-
-#: luci/htdocs/luci-static/resources/view/easy_vless/main.js luci/htdocs/luci-static/resources/view/easy_vless/servers.js
-msgid "Latency"
-msgstr ""
-
 #: luci/htdocs/luci-static/resources/view/easy_vless/main.js
 msgid "Response / error"
 msgstr ""
@@ -1755,7 +2364,7 @@ msgid "Test"
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/main.js
-msgid "Server Test of this server"
+msgid "Test this server"
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/main.js luci/htdocs/luci-static/resources/view/easy_vless/wizard.js
@@ -1843,19 +2452,19 @@ msgid "Start setup wizard"
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/main.js
+msgid "Settings and event log: Node List"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/view/easy_vless/main.js
 msgid "Connection test"
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/main.js
-msgid "Server Test opens %s over HTTPS through the server (a real request through a temporary sing-box instance, not only a TCP connect). It works whether Easy VLESS is running or not and uses the saved server settings."
+msgid "A test opens %s through the server (a real request through a temporary sing-box instance, not only a TCP connect). It works whether Easy VLESS is running or not and uses the saved server settings."
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/main.js
 msgid "Test all targets"
-msgstr ""
-
-#: luci/htdocs/luci-static/resources/view/easy_vless/maintenance.js luci/htdocs/luci-static/resources/view/easy_vless/servers.js
-msgid "Servers"
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/maintenance.js luci/htdocs/luci-static/resources/view/easy_vless/rules.js
@@ -2746,10 +3355,6 @@ msgid "Inactive"
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/servers.js luci/htdocs/luci-static/resources/view/easy_vless/wizard.js
-msgid "URL Test"
-msgstr ""
-
-#: luci/htdocs/luci-static/resources/view/easy_vless/servers.js luci/htdocs/luci-static/resources/view/easy_vless/wizard.js
 msgid "Subscription: %s"
 msgstr ""
 
@@ -2762,6 +3367,14 @@ msgid "no result (not tested yet or unreachable)"
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
+msgid "Favorite: used by automatic selection. Click to remove."
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
+msgid "Add to favorites (used by automatic selection)"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
 msgid "No data"
 msgstr ""
 
@@ -2770,11 +3383,11 @@ msgid "Testing… %d of %d"
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
-msgid "Drop the queued tests; the running test finishes"
+msgid "Drop the queued tests; the running tests finish"
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
-msgid "Server Test of every server, one after another"
+msgid "Test every server (a few at a time)"
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/servers.js luci/htdocs/luci-static/resources/view/easy_vless/wizard.js
@@ -2791,6 +3404,10 @@ msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
 msgid "Use"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
+msgid "%s is now the server of Automatic."
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
@@ -2823,6 +3440,10 @@ msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
 msgid "Links found: %d · imported: %d · skipped: %d"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
+msgid "already in the list: %d"
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/servers.js luci/htdocs/luci-static/resources/view/easy_vless/wizard.js
@@ -2981,20 +3602,12 @@ msgstr ""
 msgid "Delete all nodes of subscription \"%s\"? Nodes of other subscriptions and manual servers are not touched."
 msgstr ""
 
-#: luci/htdocs/luci-static/resources/view/easy_vless/servers.js luci/htdocs/luci-static/resources/view/easy_vless/wizard.js
-msgid "Subscription"
-msgstr ""
-
 #: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
 msgid "%d subscribed nodes deleted."
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
 msgid "No live results (%s). They come from the running sing-box when a group is the main node, Default or a rule target."
-msgstr ""
-
-#: luci/htdocs/luci-static/resources/view/easy_vless/servers.js luci/htdocs/luci-static/resources/view/easy_vless/wizard.js
-msgid "not running"
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
@@ -3019,6 +3632,10 @@ msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
 msgid "Test all servers now"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
+msgid "URL Test"
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
@@ -3062,15 +3679,11 @@ msgid "Delete server \"%s\"? This cannot be undone."
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
+msgid "Test this server: request to %s through it (temporary sing-box instance)"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
 msgid "Use this server: it becomes the main node, or - while the Main Router is the main node - replaces the selected server in Default and in every rule target that points to it"
-msgstr ""
-
-#: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
-msgid "Server Test: HTTPS request to %s through this server (temporary sing-box instance)"
-msgstr ""
-
-#: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
-msgid "URL Test of this server: request to %s through it (temporary sing-box instance)"
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
@@ -3146,6 +3759,7 @@ msgid "Fingerprint"
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
+msgctxt "Reality"
 msgid "Public Key"
 msgstr ""
 
@@ -3175,6 +3789,26 @@ msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
 msgid "Do not verify the server certificate. Not recommended."
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
+msgid "Test, Test All and automatic selection send a request to this address through each server."
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
+msgid "Test address"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
+msgid "Custom URL"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
+msgid "http:// or https://; the server passes when it answers with status 2xx or 3xx."
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
+msgid "Enter a http:// or https:// address without spaces or quotes (at most 512 characters)."
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
@@ -3322,6 +3956,7 @@ msgid "Auto"
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
+msgctxt "download route"
 msgid "Proxy"
 msgstr ""
 
@@ -3390,10 +4025,6 @@ msgid "How often sing-box re-tests the servers, e.g. 3m or 180."
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
-msgid "Tolerance (ms)"
-msgstr ""
-
-#: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
 msgid "Switch only if another server is faster by more than this."
 msgstr ""
 
@@ -3410,10 +4041,6 @@ msgid "Delete every server of the Node List (asks first and shows what else chan
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
-msgid "Search servers…"
-msgstr ""
-
-#: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
 msgid "Search by name, address or status"
 msgstr ""
 
@@ -3423,6 +4050,14 @@ msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/servers.js luci/htdocs/luci-static/resources/view/easy_vless/settings.js
 msgid "All"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
+msgid "Favorites"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
+msgid "Passed"
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
@@ -3447,6 +4082,10 @@ msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
 msgid "Last test"
+msgstr ""
+
+#: luci/htdocs/luci-static/resources/view/easy_vless/servers.js
+msgid "♥ first"
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/settings.js
@@ -3610,10 +4249,6 @@ msgid "Ping (ICMP) cannot go through VLESS: with this on, a ping to a proxied ad
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/settings.js
-msgid "Advanced"
-msgstr ""
-
-#: luci/htdocs/luci-static/resources/view/easy_vless/settings.js
 msgid "<b>singbox</b>: all redirected traffic enters sing-box, which applies the rules."
 msgstr ""
 
@@ -3727,10 +4362,6 @@ msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/wizard.js
 msgid "not tested yet"
-msgstr ""
-
-#: luci/htdocs/luci-static/resources/view/easy_vless/wizard.js
-msgid "not run: the Server Test failed"
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/wizard.js
@@ -3930,19 +4561,15 @@ msgid "Choose the server to use:"
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/wizard.js
-msgid "Optional: a Server Test of every server here, one after another, to see which ones answer."
+msgid "Optional: test every server here to see which ones answer."
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/wizard.js
-msgid "Easy VLESS now connects through the server with a temporary sing-box instance: first the Server Test, then the URL Test (real HTTPS requests through the server connection, not only a TCP connect)."
+msgid "Easy VLESS now connects through the server with a temporary sing-box instance (a real request through the server connection, not only a TCP connect)."
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/wizard.js
 msgid "The server works."
-msgstr ""
-
-#: luci/htdocs/luci-static/resources/view/easy_vless/wizard.js
-msgid "The server works, but %s did not answer through it. You can repeat the URL Test or continue."
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/wizard.js
@@ -3955,10 +4582,6 @@ msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/wizard.js
 msgid "Repeat test"
-msgstr ""
-
-#: luci/htdocs/luci-static/resources/view/easy_vless/wizard.js
-msgid "Repeat URL Test"
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/wizard.js
@@ -4006,19 +4629,11 @@ msgid "off"
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/wizard.js
-msgid "not run"
-msgstr ""
-
-#: luci/htdocs/luci-static/resources/view/easy_vless/wizard.js
 msgid "The server was not tested."
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/wizard.js
-msgid "The Server Test failed: Easy VLESS starts, but the traffic through this server will not work."
-msgstr ""
-
-#: luci/htdocs/luci-static/resources/view/easy_vless/wizard.js
-msgid "The URL Test failed: %s did not answer through the server."
+msgid "The test failed: Easy VLESS starts, but the traffic through this server will not work."
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/wizard.js
@@ -4195,7 +4810,7 @@ msgid "no answer"
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/wizard.js
-msgid "%s did not answer (HTTP %s). Check the Server Test on Main."
+msgid "%s did not answer (HTTP %s). Test the server on Main."
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/view/easy_vless/wizard.js

@@ -432,7 +432,10 @@ do
 	end)
 
 	for k, v in pairs(CONFIG) do
-		if v.currentNodes and type(v.currentNodes) == "table" then
+		-- "Automatic" is not a server: an update never replaces it
+		if v.currentNode and v.currentNode.protocol == "_auto" then
+			CONFIG[k] = nil
+		elseif v.currentNodes and type(v.currentNodes) == "table" then
 			for kk, vv in pairs(v.currentNodes) do
 				if vv.currentNode == nil then
 					CONFIG[k].currentNodes[kk] = nil
@@ -1245,6 +1248,20 @@ local function truncate_nodes(group)
 			end
 		end
 	end
+	-- 1.3.0: the favorites among them are marked again when their
+	-- subscription brings them back (nodes.lua carry_favorites)
+	uci_foreach("subscribe_list", function(o)
+		for option, list in pairs({ favorite = "favorite_node", auto_candidate = "auto_node" }) do
+			local memory
+			uci_foreach("nodes", function(node)
+				if node[option] == "1" and node.add_mode == "2" and (node.group or ""):lower() == (o.remark or ""):lower()
+					and ((not group) or group:lower() == (node.group or ""):lower()) then
+					memory = node_state.exclude(memory or o[list], node)
+				end
+			end)
+			if memory then uci_set(o['.name'], list, memory) end
+		end
+	end)
 	uci_foreach("nodes", function(node)
 		if node.add_mode == "2" then
 			if (not group) or (group:lower() == (node.group or ""):lower()) then
@@ -1424,11 +1441,30 @@ local function update_node(manual)
 		-- imported again; a node that was already there keeps its section id
 		-- (matched by identity, not by its position or name), so the main
 		-- node, rule targets and URL Test groups keep pointing to it.
-		local keep_ids = {}
+		local keep_ids, favorites, chosen = {}, {}, {}
 		if manual == 0 and sub_cfg then
 			local excluded, stats
+			local before = existing[remark:lower()]
 			list, excluded = node_state.filter_excluded(list, sub_cfg.excluded_node)
-			keep_ids, stats = node_state.merge(existing[remark:lower()], list)
+			keep_ids, stats = node_state.merge(before, list)
+			-- 1.3.0: favorites follow their servers through the update
+			local memory
+			favorites, memory = node_state.carry_favorites(before, list, keep_ids, sub_cfg.favorite_node)
+			-- 1.4.0: so does the mark of Automatic Selection -> Custom
+			local chosen_memory
+			chosen, chosen_memory = node_state.carry_favorites(before, list, keep_ids, sub_cfg.auto_node, "auto_candidate")
+			if sub_cfg[".name"] then
+				if #chosen_memory > 0 then
+					uci_set(sub_cfg[".name"], "auto_node", chosen_memory)
+				else
+					uci_del(sub_cfg[".name"], "auto_node")
+				end
+				if #memory > 0 then
+					uci_set(sub_cfg[".name"], "favorite_node", memory)
+				else
+					uci_del(sub_cfg[".name"], "favorite_node")
+				end
+			end
 			existing[remark:lower()] = nil
 			stats.excluded = excluded
 			if sub_cfg[".name"] then sub_stats[sub_cfg[".name"]] = stats end
@@ -1462,6 +1498,8 @@ local function update_node(manual)
 		end
 		for i, vv in ipairs(list) do
 			local cfgid = uci:section(c_config, "nodes", keep_ids[i] or api.gen_random_char())
+			if favorites[i] then uci_set(cfgid, "favorite", "1") end
+			if chosen[i] then uci_set(cfgid, "auto_candidate", "1") end
 			for kkk, vvv in pairs(vv) do
 				if type(vvv) == "table" and next(vvv) ~= nil then
 					uci_set(cfgid, kkk, vvv)
@@ -1672,6 +1710,32 @@ local function parse_link(raw, add_mode, group, sub_cfg)
 					log(2, v, i18n.translatef("Parsing error, skip this node."))
 				end
 			)
+			end
+		end
+		-- 1.4.0: pasting a link again must not add the same server twice. The
+		-- same server means the same connection settings and the same name
+		-- as a server added by hand; their ids are reported to the caller.
+		if add_mode == "1" and #node_list > 0 then
+			local have, fresh, existing = {}, {}, {}
+			local function key(n) return node_state.key(n) .. "\n" .. (n.remarks or "") end
+			uci_foreach("nodes", function(n)
+				if node_state.is_server(n) and n.add_mode ~= "2" then have[key(n)] = n[".name"] end
+			end)
+			for _, n in ipairs(node_list) do
+				local k = key(n)
+				if have[k] then
+					log(2, i18n.translatef("Already in the list, not added again: %s", n.remarks or n.address))
+					if have[k] ~= true then existing[#existing + 1] = have[k] end
+				else
+					fresh[#fresh + 1] = n
+					have[k] = true
+				end
+			end
+			node_list = fresh
+			local f = io.open("/tmp/links.conf.exists", "w")
+			if f then
+				f:write(table.concat(existing, "\n"))
+				f:close()
 			end
 		end
 		if #node_list > 0 then

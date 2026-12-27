@@ -258,6 +258,16 @@ if [ "$NFT" = 1 ]; then
 	r=$(diag connection)
 	check "connection diagnostics during the start: an answer, marked busy or already running" '[ "$(jget "$r" @.ok)" = true ]'
 	if status_wait running 60; then ok "service running"; else bad "service not running"; call status; fi
+	# "app.sh reload" (Automatic server selection) replaces sing-box only: the
+	# dnsmasq copy that answers the clients has to survive it (1.3.0 killed it)
+	resolved() { jget "$(diag connection)" "@.items[1].checks[@.id='resolve'].code"; }
+	c0=$(resolved)
+	d0=$(busybox pgrep -f /bin/dnsmasq_acl_default); m0=$(busybox pgrep -f "/bin/sing-box run -c")
+	$APP reload >/dev/null 2>&1; rc=$?
+	d1=$(busybox pgrep -f /bin/dnsmasq_acl_default); m1=$(busybox pgrep -f "/bin/sing-box run -c")
+	check "reload: sing-box replaced ($m0 -> $m1), the clients' dnsmasq still running ($d0 -> $d1)" '[ "$rc" = 0 ] && [ -n "$m1" ] && [ "$m0" != "$m1" ] && [ -n "$d0" ] && [ "$d0" = "$d1" ]'
+	c1=$(resolved)
+	check "reload: the clients' DNS answers as before ($c0 -> $c1)" '[ -n "$c1" ] && [ "$c0" = "$c1" ]'
 	r=$(explain '{"input":"www.googlevideo.com"}')
 	check "explain (running): based on the running configuration, same rule and server" '[ "$(jget "$r" @.config.source)" = running ] && [ "$(jget "$r" @.route.match.rule_id)" = PROXY ] && [ "$(jget "$r" @.route.match.target.id)" = "$GOOD" ]'
 	# a saved but not applied change is not what runs
@@ -331,7 +341,7 @@ if [ "$NFT" = 1 ]; then
 	echo "== concurrency with the running service"
 	( diag connection >$RACE.1 ) &
 	p1=$!
-	( call test "$(req action add kind server nodes "$GOOD $BADN")" >/dev/null ) &
+	( call test "$(req action add nodes "$GOOD $BADN")" >/dev/null ) &
 	( explain '{"input":"yandex.ru"}' >$RACE.2 ) &
 	p2=$!
 	wait "$p1" "$p2"
