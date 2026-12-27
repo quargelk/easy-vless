@@ -1185,7 +1185,7 @@ stop() {
 	done
 	busybox pgrep -af "${CONFIG}/monitor\.sh" | xargs -r kill -9 >/dev/null 2>&1
 	busybox pgrep -f "sleep.*(6s|9s|58s)" | xargs -r kill -9 >/dev/null 2>&1
-	# test.sh (0.8.0): the Server Test queue runner and tests waiting for the
+	# test.sh (0.8.0): the test queue runner and tests waiting for the
 	# operation lock; their sing-box instances never run during a stop (op_lock)
 	# diag.lua (0.9.0): read-only diagnostics; killing it would only turn its
 	# answer into an empty one. backup.lua, update.sh: a restore, an import

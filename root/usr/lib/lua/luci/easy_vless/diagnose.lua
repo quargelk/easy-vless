@@ -516,7 +516,7 @@ end
 --   dns       M.dns() of a probe domain
 --   nftables  M.forwarding().groups.nftables
 --   tproxy    M.forwarding().groups.tproxy
---   vless     the selected node and its last Server Test (test.sh results)
+--   vless     the selected node and its last test (test.sh results)
 --   routing   references of the saved configuration (nodes.lua dangling) and
 --             the running configuration (rule and outbound counts)
 --   internet  HTTPS request from the router (rpcd "wizard connectivity")

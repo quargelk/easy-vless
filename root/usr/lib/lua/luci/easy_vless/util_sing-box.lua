@@ -1703,7 +1703,7 @@ function gen_config(var)
 end
 
 -- Easy VLESS 1.3.0: configuration of the temporary instance that tests
--- servers (test.sh: Server Test, Test All and Automatic Failover use this one
+-- servers (test.sh: Test, Test All and Automatic Failover use this one
 -- mechanism). One local SOCKS inbound per server, each routed to exactly that
 -- server's outbound; everything else is rejected and there is no direct
 -- outbound, so a test can never succeed without the server. route.default_mark

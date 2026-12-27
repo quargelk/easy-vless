@@ -594,7 +594,7 @@ method_nodes() {
 		json_dump
 		return
 	fi
-	# queued Server Tests of servers that are about to disappear
+	# queued tests of servers that are about to disappear
 	[ "$action" = "delete_all" ] && $TEST queue_cancel >/dev/null 2>&1
 	out=$(lua $SUBSCRIBE "$action" "$id" "$key" 2>/dev/null)
 	case "$out" in
