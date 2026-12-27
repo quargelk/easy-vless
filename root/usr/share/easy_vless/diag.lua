@@ -483,7 +483,7 @@ local function selected_node(all)
 		return { kind = "group", id = id, name = n.remarks, members = members }
 	end
 	local res = { kind = "server", id = id, name = n.remarks, protocol = n.protocol }
-	local last = jsonc.parse(readfile(TEST_DIR .. "/r/" .. id .. ".server.json") or "")
+	local last = jsonc.parse(readfile(TEST_DIR .. "/r/" .. id .. ".json") or "")
 	-- a result made for another address (the server was edited) does not count
 	if type(last) == "table" and last.address == n.address and tostring(last.port) == tostring(n.port) then
 		res.test = { ok = last.ok and true or false, delay = last.delay, error_kind = last.error_kind, error = last.error,

@@ -34,12 +34,29 @@ return view.extend({
 				uci.load(CONFIG),
 				ev.callStatus(),
 				ws,
-				ev.refreshTests()
+				ev.refreshTests(),
+				ev.callFailoverStatus()
 			]);
 		});
 	},
 
-	/* ---------- connection tests (Server Test of the Main Router targets) ---------- */
+	/* ---------- Automatic Failover (settings in Node List) ---------- */
+
+	renderFailover: function(res) {
+		return E('table', { 'class': 'table' }, ev.failoverRows(res).map(function(r) {
+			return E('tr', { 'class': 'tr' }, [ E('td', { 'class': 'td', 'style': 'width:14em;opacity:.75' }, r[0]), E('td', { 'class': 'td' }, r[1]) ]);
+		}));
+	},
+
+	refreshFailover: function() {
+		return ev.callFailoverStatus().then(L.bind(function(res) {
+			const box = document.getElementById('ev-main-failover');
+			if (box)
+				dom.content(box, this.renderFailover(res));
+		}, this));
+	},
+
+	/* ---------- connection tests (test of the Main Router targets) ---------- */
 
 	/* Entries using each target: [{ label, target }] in shunt order. */
 	targetRows: function() {
@@ -75,9 +92,9 @@ return view.extend({
 		].concat(Object.keys(byTarget).map(L.bind(function(t) {
 			let result = '-', latency = '-', detail = '', btn = '';
 			if (ev.isServer(t)) {
-				const info = ev.testInfo(t, 'server');
+				const info = ev.testInfo(t);
 				const r = info.result;
-				btn = ev.smallButton(_('Test'), _('Server Test of this server'), 'ev-test-btn', ui.createHandlerFn(this, 'handleTest', [ t ]));
+				btn = ev.smallButton(_('Test'), _('Test this server'), 'ev-test-btn', ui.createHandlerFn(this, 'handleTest', [ t ]));
 				btn.disabled = info.state == 'testing' || info.state == 'queued';
 				if (info.state == 'testing')
 					result = E('span', { 'style': 'white-space:nowrap' }, [ E('span', { 'class': 'spinning', 'style': 'display:inline-block;width:1em' }, ' '), ' ', _('Testing…') ]);
@@ -117,12 +134,11 @@ return view.extend({
 			dom.content(box, this.renderTests());
 	},
 
-	/* Queued on the router (one test at a time; a server that is already
-	 * queued or being tested is not tested twice); the table follows the
-	 * test state. */
+	/* Queued on the router (a server that is already queued or being tested
+	 * is not tested twice); the table follows the test state. */
 	handleTest: function(targets) {
 		targets = targets || this.targetRows().map(function(r) { return r.target; }).filter(function(t, i, a) { return ev.isServer(t) && a.indexOf(t) == i; });
-		return ev.queueTests('server', targets.filter(function(t) { return !ev.testBusy(t, 'server'); }));
+		return ev.queueTests(targets.filter(function(t) { return !ev.testBusy(t); }));
 	},
 
 	/* ---------- form ---------- */
@@ -201,6 +217,7 @@ return view.extend({
 		return m.render().then(L.bind(function(mapEl) {
 			poll.add(L.bind(ev.refreshStatus, ev), 5);
 			poll.add(L.bind(ev.refreshTests, ev), 10);
+			poll.add(L.bind(this.refreshFailover, this), 10);
 			ev.onTestUpdate(L.bind(this.refreshTests, this));
 			/* update notice (0.9.0): asked after the page is there - the router
 			 * answers from its cache, or asks GitHub once a day; never installs */
@@ -224,9 +241,14 @@ return view.extend({
 				ev.renderHeader(m, status, null, false, true),
 				mapEl,
 				E('div', { 'class': 'cbi-section' }, [
+					E('h3', {}, _('Automatic Failover')),
+					E('div', { 'id': 'ev-main-failover' }, this.renderFailover(data[4])),
+					E('a', { 'href': L.url('admin/services/easy_vless/servers') }, _('Settings and event log: Node List'))
+				]),
+				E('div', { 'class': 'cbi-section' }, [
 					E('h3', {}, _('Connection test')),
 					E('p', { 'class': 'cbi-value-description' },
-						_('Server Test opens %s over HTTPS through the server (a real request through a temporary sing-box instance, not only a TCP connect). It works whether Easy VLESS is running or not and uses the saved server settings.').format(ev.SERVER_TEST_URL)),
+						_('A test opens %s through the server (a real request through a temporary sing-box instance, not only a TCP connect). It works whether Easy VLESS is running or not and uses the saved server settings.').format(ev.testUrl())),
 					E('div', { 'id': 'ev-main-tests' }, this.renderTests()),
 					E('button', { 'class': 'btn cbi-button cbi-button-action', 'click': ui.createHandlerFn(this, 'handleTest', null) }, _('Test all targets'))
 				])

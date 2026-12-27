@@ -372,7 +372,7 @@ function checkTitle(id) {
 	case 'environment': return _('Start requirements');
 	case 'process': return _('Service');
 	case 'node': return _('Selected node');
-	case 'test': return _('Server Test');
+	case 'test': return _('Server test');
 	case 'references': return _('Targets');
 	case 'rules': return _('Rules', 'diagnostics');
 	case 'config': return _('Running configuration');
@@ -437,7 +437,7 @@ function checkText(c) {
 	case 'resolve_ok_fake': return _('Resolved to a FakeDNS placeholder: %s').format(list(c.addresses)) + ms(c.ms);
 	case 'resolve_blocked_by_rule': return _('Answered empty: a DNS rule blocks this name.');
 	case 'resolve_failed': return _('Not resolved: %s.').format(lookupReason(c.reason, c.rcode)) +
-		(c.server_kind == 'remote' ? ' ' + _('This name is resolved by Remote DNS through the proxy: check the server (Server Test) and Remote DNS (Settings → DNS).') :
+		(c.server_kind == 'remote' ? ' ' + _('This name is resolved by Remote DNS through the proxy: test the server (Node List → Test) and check Remote DNS (Settings → DNS).') :
 			c.server_kind == 'direct' ? ' ' + _('This name is resolved by Direct DNS: check Direct DNS (Settings → DNS) and the WAN connection.') : '');
 	case 'dns_server': return (c.kind == 'blocked' ? _('A DNS rule answers empty.') : dnsServerText(c.server)) +
 		(c.server && dnsRouteText(c.server) && c.kind != 'fakeip' ? ' — ' + dnsRouteText(c.server) : '');
@@ -456,7 +456,7 @@ function checkText(c) {
 	case 'no_ipv6_record': return _('The name has no IPv6 address.');
 	case 'upstream_ok': return _('%s answered').format(c.server || '') + ms(c.ms) + (c.via ? ' — ' + _('through %s').format(c.via) : '');
 	case 'upstream_unreachable': return _('%s did not answer: %s.').format(c.server || '', lookupReason(c.reason)) +
-		(c.which == 'remote' ? ' ' + _('It is reached through the proxy (%s): run Server Test for that server, or choose another Remote DNS.').format(c.via || '?')
+		(c.which == 'remote' ? ' ' + _('It is reached through the proxy (%s): test that server (Node List → Test), or choose another Remote DNS.').format(c.via || '?')
 			: ' ' + _('Check the WAN connection or set another Direct DNS (Settings → DNS).'));
 	case 'probe_skipped': return c.reason == 'not_used_for_domain' ? _('Not checked: this name is not resolved by Remote DNS.') : _('Not checked: the DNS port of sing-box was not found.');
 	case 'hijack_ok': return _('Port 53 of every LAN device is redirected to Easy VLESS, also when the device uses its own DNS server.');
@@ -481,7 +481,7 @@ function checkText(c) {
 	case 'node_server': return ev.protocolName(c.protocol) + ': ' + (c.name || c.id);
 	case 'node_group': return _('URL Test group') + ': ' + (c.name || c.id) + ' (' + _('%d server(s)').format(c.members || 0) + ')';
 	case 'test_group': return _('sing-box tests the servers of the group itself (Node List → URL Test live results).');
-	case 'test_none': return _('Not tested yet: run Server Test in Node List.');
+	case 'test_none': return _('Not tested yet: press Test in Node List.');
 	case 'test_passed': return _('Passed, %d ms').format(c.delay) + ageText(c.age);
 	case 'test_failed': return _('Failed: %s').format(ev.testError({ ok: false, error_kind: c.error_kind, error: c.error })) + ageText(c.age);
 	case 'references_ok': return _('Every target points to an existing node.');
@@ -495,7 +495,7 @@ function checkText(c) {
 	case 'internet_ok_proxy': return _('The router reached the test site through Easy VLESS (HTTP %s)').format(c.http_code) + ms(c.ms);
 	case 'internet_ok_direct': return _('The router reached the test site (HTTP %s)').format(c.http_code) + ms(c.ms);
 	case 'internet_failed': return (c.through == 'proxy'
-		? _('The router could not reach the test site through Easy VLESS (%s). Check the server (Server Test) and DNS.')
+		? _('The router could not reach the test site through Easy VLESS (%s). Test the server (Node List → Test) and check DNS.')
 		: _('The router could not reach the test site (%s). Check the WAN connection and DNS.')).format(
 			(c.http_code && c.http_code != '000') ? 'HTTP ' + c.http_code : _('curl error %s').format(c.curl_code != null ? c.curl_code : '?'));
 	}
