@@ -178,7 +178,9 @@ if out=$(node tests/maintenance-view-test.js 2>&1); then ok "$(echo "$out" | tai
 # Automatic Failover (failover_logic.lua): when and to which favorite to switch
 LUA51=$(command -v lua5.1 || command -v lua || true)
 if [ -z "$LUA51" ]; then bad "no lua5.1/lua available for tests/failover-test.lua"
-elif out=$("$LUA51" tests/failover-test.lua 2>&1); then ok "$(echo "$out" | tail -n 1 | tr -d '=')"; else bad "failover test"; echo "$out" | grep -v '^PASS'; fi
+elif out=$(TZ=UTC "$LUA51" tests/failover-test.lua 2>&1); then ok "$(echo "$out" | tail -n 1 | tr -d '=')"; else bad "failover test"; echo "$out" | grep -v '^PASS'; fi
+if [ -z "$LUA51" ]; then bad "no lua5.1/lua available for tests/auto-test.lua"
+elif out=$("$LUA51" tests/auto-test.lua 2>&1); then ok "$(echo "$out" | tail -n 1 | tr -d '=')"; else bad "automatic target test"; echo "$out" | grep -v '^PASS'; fi
 # node list state (nodes.lua): deleted subscription nodes, update merge, Delete all nodes
 LUA51=$(command -v lua5.1 || command -v lua || true)
 if [ -z "$LUA51" ]; then bad "no lua5.1/lua available for tests/nodes-test.lua"

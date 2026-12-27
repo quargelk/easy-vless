@@ -529,7 +529,7 @@ method_favorite() {
 	json_dump
 }
 
-# failover_status: Automatic Failover (failover.lua): settings in effect,
+# failover_status: Automatic Selection (failover.lua): settings in effect,
 # state, last check, last switch, event log.
 method_failover_status() {
 	if [ ! -f "$FAILOVER" ]; then
@@ -539,25 +539,36 @@ method_failover_status() {
 	lua "$FAILOVER" status 2>/dev/null || echo '{"ok":false,"error":"failed"}'
 }
 
-# failover <action>:
-#   apply    the settings were saved: start / stop the service and give the
-#            running instance the matching configuration
-#   resume   continue after a manual selection paused automatic switching
+# failover <action> [value]: Automatic Selection (failover.lua).
+#   apply            the settings were saved: start / stop the service and give
+#                    the running instance the matching configuration
+#   enable [keys]    switch on and route these targets through Automatic
+#   targets <keys>   route more targets through Automatic
+#   disable restore|keep
+#   select <id>      use this server now
+#   pause | resume | best | next
 method_failover() {
 	if [ ! -f "$FAILOVER" ]; then
 		echo '{"ok":false,"error":"not_installed"}'
 		return
 	fi
+	case "$2" in
+		*[!A-Za-z0-9_,]*)
+			echo '{"ok":false,"error":"unknown"}'
+			return
+		;;
+	esac
 	case "$1" in
 		apply)
 			[ -x /etc/init.d/easy_vless_failover ] && /etc/init.d/easy_vless_failover restart >/dev/null 2>&1
 			run_detached lua "$FAILOVER" apply
 			echo '{"ok":true}'
 		;;
-		resume)
-			uci -q delete ${CONFIG}.failover.manual_node
-			uci -q commit ${CONFIG}
-			echo '{"ok":true}'
+		enable|targets|disable|select|pause|resume)
+			lua "$FAILOVER" "$1" "$2" 2>/dev/null || echo '{"ok":false,"error":"failed"}'
+		;;
+		best|next)
+			lua "$FAILOVER" command "$1" 2>/dev/null || echo '{"ok":false,"error":"failed"}'
 		;;
 		*) echo '{"ok":false,"error":"action"}' ;;
 	esac
@@ -752,7 +763,7 @@ case "$1" in
 		json_add_object "urltest_node"; json_add_string "node" "string"; json_add_string "url" "string"; json_close_object
 		json_add_object "test"; json_add_string "action" "string"; json_add_string "nodes" "string"; json_close_object
 		json_add_object "failover_status"; json_close_object
-		json_add_object "failover"; json_add_string "action" "string"; json_close_object
+		json_add_object "failover"; json_add_string "action" "string"; json_add_string "value" "string"; json_close_object
 		json_add_object "resources"; json_close_object
 		json_add_object "groups"; json_close_object
 		json_add_object "group_test"; json_add_string "group" "string"; json_close_object
@@ -796,8 +807,8 @@ case "$1" in
 			;;
 			failover_status) method_failover_status ;;
 			failover)
-				json_load "$input"; json_get_var action action
-				method_failover "$action"
+				json_load "$input"; json_get_var action action; json_get_var value value
+				method_failover "$action" "$value"
 			;;
 			resources) method_resources ;;
 			groups) method_groups ;;

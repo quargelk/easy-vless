@@ -432,7 +432,10 @@ do
 	end)
 
 	for k, v in pairs(CONFIG) do
-		if v.currentNodes and type(v.currentNodes) == "table" then
+		-- "Automatic" is not a server: an update never replaces it
+		if v.currentNode and v.currentNode.protocol == "_auto" then
+			CONFIG[k] = nil
+		elseif v.currentNodes and type(v.currentNodes) == "table" then
 			for kk, vv in pairs(v.currentNodes) do
 				if vv.currentNode == nil then
 					CONFIG[k].currentNodes[kk] = nil
@@ -1248,14 +1251,16 @@ local function truncate_nodes(group)
 	-- 1.3.0: the favorites among them are marked again when their
 	-- subscription brings them back (nodes.lua carry_favorites)
 	uci_foreach("subscribe_list", function(o)
-		local memory
-		uci_foreach("nodes", function(node)
-			if node.favorite == "1" and node.add_mode == "2" and (node.group or ""):lower() == (o.remark or ""):lower()
-				and ((not group) or group:lower() == (node.group or ""):lower()) then
-				memory = node_state.exclude(memory or o.favorite_node, node)
-			end
-		end)
-		if memory then uci_set(o['.name'], "favorite_node", memory) end
+		for option, list in pairs({ favorite = "favorite_node", auto_candidate = "auto_node" }) do
+			local memory
+			uci_foreach("nodes", function(node)
+				if node[option] == "1" and node.add_mode == "2" and (node.group or ""):lower() == (o.remark or ""):lower()
+					and ((not group) or group:lower() == (node.group or ""):lower()) then
+					memory = node_state.exclude(memory or o[list], node)
+				end
+			end)
+			if memory then uci_set(o['.name'], list, memory) end
+		end
 	end)
 	uci_foreach("nodes", function(node)
 		if node.add_mode == "2" then
@@ -1436,7 +1441,7 @@ local function update_node(manual)
 		-- imported again; a node that was already there keeps its section id
 		-- (matched by identity, not by its position or name), so the main
 		-- node, rule targets and URL Test groups keep pointing to it.
-		local keep_ids, favorites = {}, {}
+		local keep_ids, favorites, chosen = {}, {}, {}
 		if manual == 0 and sub_cfg then
 			local excluded, stats
 			local before = existing[remark:lower()]
@@ -1445,7 +1450,15 @@ local function update_node(manual)
 			-- 1.3.0: favorites follow their servers through the update
 			local memory
 			favorites, memory = node_state.carry_favorites(before, list, keep_ids, sub_cfg.favorite_node)
+			-- 1.4.0: so does the mark of Automatic Selection -> Custom
+			local chosen_memory
+			chosen, chosen_memory = node_state.carry_favorites(before, list, keep_ids, sub_cfg.auto_node, "auto_candidate")
 			if sub_cfg[".name"] then
+				if #chosen_memory > 0 then
+					uci_set(sub_cfg[".name"], "auto_node", chosen_memory)
+				else
+					uci_del(sub_cfg[".name"], "auto_node")
+				end
 				if #memory > 0 then
 					uci_set(sub_cfg[".name"], "favorite_node", memory)
 				else
@@ -1486,6 +1499,7 @@ local function update_node(manual)
 		for i, vv in ipairs(list) do
 			local cfgid = uci:section(c_config, "nodes", keep_ids[i] or api.gen_random_char())
 			if favorites[i] then uci_set(cfgid, "favorite", "1") end
+			if chosen[i] then uci_set(cfgid, "auto_candidate", "1") end
 			for kkk, vvv in pairs(vv) do
 				if type(vvv) == "table" and next(vvv) ~= nil then
 					uci_set(cfgid, kkk, vvv)

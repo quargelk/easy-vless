@@ -248,10 +248,11 @@ end
 -- Returns flags (flags[i] = incoming[i] is a favorite) and the new memory.
 -- A server is only marked through its own section id or its own identity, so
 -- a new server is never a favorite by itself.
-function M.carry_favorites(existing, incoming, ids, memory)
+function M.carry_favorites(existing, incoming, ids, memory, option)
+	option = option or "favorite"
 	local favorite, kept = {}, {}
 	for _, s in ipairs(existing or {}) do
-		if s.favorite == "1" then favorite[s[".name"]] = true end
+		if s[option] == "1" then favorite[s[".name"]] = true end
 	end
 	local remembered = M.excluded_map(memory)
 	local flags, returned = {}, {}
@@ -400,11 +401,16 @@ function M.plan_delete_all(sections)
 	local gone = {}
 	local subs_touched = {}
 	local favorites = {} -- subscription section -> new favorite_node list
+	local chosen = {}    -- subscription section -> new auto_node list
 	for _, s in ipairs(sections) do
 		if M.is_server(s) then
 			local sub = s.favorite == "1" and M.subscription_of(sections, s)
 			if sub then
 				favorites[sub] = M.exclude(favorites[sub] or sub.favorite_node, s)
+			end
+			sub = s.auto_candidate == "1" and M.subscription_of(sections, s)
+			if sub then
+				chosen[sub] = M.exclude(chosen[sub] or sub.auto_node, s)
 			end
 			gone[s[".name"]] = true
 			plan.remove[#plan.remove + 1] = s[".name"]
@@ -472,6 +478,9 @@ function M.plan_delete_all(sections)
 			if favorites[s] then
 				plan.set[#plan.set + 1] = { s[".name"], "favorite_node", favorites[s] }
 			end
+			if chosen[s] then
+				plan.set[#plan.set + 1] = { s[".name"], "auto_node", chosen[s] }
+			end
 		end
 	end
 	return plan
@@ -484,7 +493,7 @@ function M.dangling(sections)
 	for _, s in ipairs(sections) do
 		if s[".type"] == "nodes" then exists[s[".name"]] = true end
 	end
-	local special = { _direct = true, _blackhole = true, _default = true, [""] = true }
+	local special = { _direct = true, _blackhole = true, _default = true, automatic = true, [""] = true }
 	local bad = {}
 	local rules = rule_ids(sections)
 	for _, s in ipairs(sections) do

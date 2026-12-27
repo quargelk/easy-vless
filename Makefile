@@ -260,6 +260,7 @@ define Package/easy-vless/install
 	$(INSTALL_BIN) ./root/usr/lib/lua/luci/easy_vless/diagnose.lua $(1)/usr/lib/lua/luci/easy_vless/diagnose.lua
 	$(INSTALL_BIN) ./root/usr/lib/lua/luci/easy_vless/transfer.lua $(1)/usr/lib/lua/luci/easy_vless/transfer.lua
 	$(INSTALL_BIN) ./root/usr/lib/lua/luci/easy_vless/failover_logic.lua $(1)/usr/lib/lua/luci/easy_vless/failover_logic.lua
+	$(INSTALL_BIN) ./root/usr/lib/lua/luci/easy_vless/auto.lua $(1)/usr/lib/lua/luci/easy_vless/auto.lua
 
 	$(INSTALL_DIR) $(1)/etc/init.d
 	$(INSTALL_BIN) ./root/etc/init.d/easy_vless $(1)/etc/init.d/easy_vless

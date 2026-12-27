@@ -750,6 +750,10 @@ function gen_config(var)
 			return outbound
 		end
 
+		-- servers in the selector of Automatic; one chosen beyond them is
+		-- loaded with a reload of sing-box
+		local AUTO_MEMBERS = 320
+
 		function set_outbound_detour(node, outbound, outbounds_table)
 			if not node or not outbound or not outbounds_table then return nil end
 			local default_outTag = outbound.tag
@@ -832,9 +836,80 @@ function gen_config(var)
 			return default_outTag, last_insert_outbound
 		end
 
+		-- Easy VLESS 1.4.0: "Automatic" (auto.lua) is one selector over the
+		-- candidate servers, shared by everything that points to it, so a
+		-- switch needs no restart (failover.lua, Clash API). The member tags
+		-- differ with every generation, so a selection remembered in
+		-- sing-box's cache never overrides the configured server. Instances
+		-- the service does not switch get the server in use only. Without any
+		-- usable server the target is "block", never direct.
+		function gen_auto_outbound()
+			if COMMON.auto_tag then return COMMON.auto_tag end
+			local auto = require "luci.easy_vless.auto"
+			local state = auto.state(auto.sections(api.uci))
+			local ids, seen = {}, {}
+			local function take(id)
+				local n = state.servers[id] and api.uci_get_c(id)
+				if n and n.type == "sing-box" and not seen[id] and #ids < AUTO_MEMBERS then
+					seen[id] = true
+					ids[#ids + 1] = id
+				end
+			end
+			take(state.current)
+			local switching = flag == "acl_default" or flag == "ev_check"
+			for _, id in ipairs(state.candidates) do
+				if not switching and #ids > 0 then break end
+				take(id)
+			end
+
+			local random = io.open("/dev/urandom", "rb")
+			local nonce = random and random:read(2) or ""
+			if random then random:close() end
+			nonce = string.format("%02x%02x", nonce:byte(1) or 0, nonce:byte(2) or 0)
+
+			local tags, members, current = {}, {}, nil
+			for _, id in ipairs(ids) do
+				local tag = gen_outbound_get_tag(flag, id, "au" .. nonce .. "-" .. id, {
+					fragment = singbox_settings.fragment == "1",
+					record_fragment = singbox_settings.record_fragment == "1",
+				})
+				if tag then
+					tags[#tags + 1] = tag
+					members[id] = tag
+					current = current or tag
+				end
+				if not switching and current then break end
+			end
+			if not current then
+				api.log(1, "!!! Automatic has no usable server: connections that would go to it are blocked.")
+				COMMON.auto_tag = "block"
+			else
+				-- their addresses are already in the direct nftables set and
+				-- their sockets carry the bypass mark: no rule per member
+				for _, o in ipairs(outbounds) do
+					if o["_id"] and members[o["_id"]] == o.tag and members[o["_id"]] ~= current then
+						o["_no_bypass_rule"] = true
+					end
+				end
+				table.insert(outbounds, {
+					type = "selector",
+					tag = "automatic",
+					outbounds = tags,
+					default = members[state.current] or current,
+					-- open connections stay where they are; failover.lua
+					-- closes those of a server that failed
+					interrupt_exist_connections = false,
+				})
+				COMMON.failover = { selector = "automatic", members = members }
+				COMMON.auto_tag = "automatic"
+			end
+			return COMMON.auto_tag
+		end
+
 		function gen_outbound_get_tag(flag, node_id, tag, proxy_table)
 			if not node_id or node_id == "nil" then return nil end
 			local node = get_node_by_id(node_id)
+			if node and node.protocol == "_auto" then return gen_auto_outbound() end
 			if not tag then tag = node[".name"] end
 			if node then
 				if proxy_table.chain_proxy == "1" or proxy_table.chain_proxy == "2" then
@@ -928,55 +1003,9 @@ function gen_config(var)
 				return nil
 			end
 
-			-- Easy VLESS 1.3.0: with Automatic Failover the server of
-			-- Default is a selector over it and the favorite servers, so
-			-- switching needs no restart (failover.lua, Clash API). The member
-			-- tags differ with every generation, so a selection remembered in
-			-- sing-box's cache never overrides the configured server.
-			local function gen_failover_default(current_id)
-				if flag ~= "acl_default" and flag ~= "ev_check" then return nil end
-				if api.uci_get_c("failover", "enabled") ~= "1" then return nil end
-				local function usable(n)
-					return n and n[".type"] == "nodes" and n.type == "sing-box" and (n.protocol == "vless" or n.protocol == "trojan")
-				end
-				if not usable(api.uci_get_c(current_id)) then return nil end
-				if node["default_proxy_tag"] and node["default_proxy_tag"] ~= current_id then return nil end
-				local ids = { current_id }
-				api.uci_foreach_c("nodes", function(n)
-					if #ids < 32 and n.favorite == "1" and n[".name"] ~= current_id and usable(n) then
-						ids[#ids + 1] = n[".name"]
-					end
-				end)
-				local random = io.open("/dev/urandom", "rb")
-				local nonce = random and random:read(2) or ""
-				if random then random:close() end
-				nonce = string.format("%02x%02x", nonce:byte(1) or 0, nonce:byte(2) or 0)
-				local tags, members = {}, {}
-				for _, id in ipairs(ids) do
-					local tag = gen_outbound_get_tag(flag, id, "fo" .. nonce .. "-" .. id, {
-						fragment = singbox_settings.fragment == "1",
-						record_fragment = singbox_settings.record_fragment == "1",
-					})
-					if tag then
-						tags[#tags + 1] = tag
-						members[id] = tag
-					end
-				end
-				if not members[current_id] then return nil end
-				table.insert(outbounds, {
-					type = "selector",
-					tag = "default",
-					outbounds = tags,
-					default = members[current_id],
-					interrupt_exist_connections = true,
-				})
-				COMMON.failover = { selector = "default", members = members }
-				return "default"
-			end
-
 			--default_node
 			local default_node_id = node.default_node or "_direct"
-			COMMON.default_outbound_tag = gen_failover_default(default_node_id) or gen_shunt_node("default", default_node_id)
+			COMMON.default_outbound_tag = gen_shunt_node("default", default_node_id)
 			-- a server that no longer exists or cannot be generated: reject,
 			-- never silently go direct
 			if not COMMON.default_outbound_tag and default_node_id ~= "" then
@@ -1683,7 +1712,7 @@ function gen_config(var)
 			end
 		end
 		for index, value in ipairs(config.outbounds) do
-			if not value["_flag_proxy_tag"] and not value.detour and value["_id"] and value.server and value.server_port and not NO_RUN then
+			if not value["_flag_proxy_tag"] and not value["_no_bypass_rule"] and not value.detour and value["_id"] and value.server and value.server_port and not NO_RUN then
 				sys.call(string.format("echo '%s' >> %s", value["_id"], api.TMP_PATH .. "/direct_node_list"))
 			end
 			if not value.detour and not value.bind_interface and value.server then

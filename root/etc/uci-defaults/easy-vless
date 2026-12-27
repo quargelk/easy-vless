@@ -47,7 +47,7 @@ if ! uci -q get easy_vless.main_router >/dev/null; then
 	uci -q set easy_vless.main_router.default_node='_direct'
 fi
 # 1.3.0: the server test URL (a custom URL_TEST_URL of an older configuration
-# is kept) and Automatic Failover, off until the user enables it
+# is kept) and Automatic Selection, off until the user enables it
 if ! uci -q get easy_vless.global_test >/dev/null; then
 	url=$(uci -q get easy_vless.@global_other[0].url_test_url)
 	uci -q set easy_vless.global_test=global_test
@@ -64,9 +64,38 @@ if ! uci -q get easy_vless.failover >/dev/null; then
 	uci -q set easy_vless.failover.enabled='0'
 	uci -q set easy_vless.failover.threshold='800'
 	uci -q set easy_vless.failover.interval='60'
-	uci -q set easy_vless.failover.reconnect_delay='10'
+	uci -q set easy_vless.failover.reconnect_delay='5'
 	uci -q set easy_vless.failover.failures='2'
 	uci -q set easy_vless.failover.cooldown='60'
+fi
+# 1.4.0: the "Automatic" routing target. Settings of 1.3.0 are kept; the new
+# options have their defaults until the user changes them.
+if ! uci -q get easy_vless.automatic >/dev/null; then
+	uci -q set easy_vless.automatic=nodes
+	uci -q set easy_vless.automatic.remarks='Automatic'
+	uci -q set easy_vless.automatic.type='sing-box'
+	uci -q set easy_vless.automatic.protocol='_auto'
+	# 1.3.0 switched the server of Main Router -> Default: with its
+	# Automatic Failover enabled, Default now is Automatic and starts with
+	# the server it has
+	node=$(uci -q get easy_vless.@global[0].node)
+	option=node section='@global[0]'
+	if [ "$(uci -q get "easy_vless.${node}.protocol")" = "_shunt" ]; then
+		section=$node option=default_node
+		node=$(uci -q get "easy_vless.${section}.default_node")
+	fi
+	case "$(uci -q get "easy_vless.${node}.protocol")" in
+		vless|trojan)
+			if [ "$(uci -q get easy_vless.failover.enabled)" = "1" ]; then
+				key=$option
+				[ "$option" = "default_node" ] && key=default
+				uci -q set "easy_vless.${section}.${option}=automatic"
+				uci -q set easy_vless.failover.active_node="$node"
+				uci -q set easy_vless.failover.previous=
+				uci -q add_list easy_vless.failover.previous="${key}=${node}"
+			fi
+		;;
+	esac
 fi
 uci -q commit easy_vless
 

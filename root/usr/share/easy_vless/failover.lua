@@ -1,14 +1,24 @@
 #!/usr/bin/lua
--- Easy VLESS 1.3.0: the Automatic Failover service (procd,
--- /etc/init.d/easy_vless_failover). Decisions: luci/easy_vless/failover_logic.lua.
+-- Easy VLESS 1.4.0: the Automatic Selection service (procd,
+-- /etc/init.d/easy_vless_failover) and the actions behind its LuCI page.
+-- Decisions: luci/easy_vless/failover_logic.lua, configuration changes:
+-- luci/easy_vless/auto.lua.
 --
---   failover.lua run      the service: checks the server in use and switches
---   failover.lua status   settings, state and event log as JSON (LuCI)
---   failover.lua apply    give the running instance the configuration that
---                         matches the saved settings (after "Save")
+--   failover.lua run              the service: checks, tests and switches
+--   failover.lua status           settings, state, targets and event log (JSON)
+--   failover.lua apply            give the running instance the configuration
+--                                 that matches the saved settings
+--   failover.lua enable [keys]    switch on; keys (comma separated targets,
+--                                 "all" = every target that names a server)
+--                                 are routed through Automatic
+--   failover.lua targets <keys>   route more targets through Automatic
+--   failover.lua disable restore|keep
+--   failover.lua select <id>      use this server now (by hand)
+--   failover.lua pause | resume
+--   failover.lua command best|next   the buttons, run by the service
 --
 -- State and log live in /var/run (RAM); UCI is written only when the server is
--- switched or the user selects another one. Servers are tested by test.sh, the
+-- switched or the user changes something. Servers are tested by test.sh, the
 -- same way as Test and Test All; the main sing-box is not touched by a test.
 
 local nixio = require "nixio"
@@ -16,6 +26,7 @@ local nfs = require "nixio.fs"
 local jsonc = require "luci.jsonc"
 local uci = require "uci"
 local logic = require "luci.easy_vless.failover_logic"
+local auto = require "luci.easy_vless.auto"
 
 local CONFIG = "easy_vless"
 local APP = "/usr/share/easy_vless/app.sh"
@@ -25,6 +36,7 @@ local PID_FILE = "/var/run/" .. CONFIG .. ".pid"
 local DIR = "/var/run/" .. CONFIG .. "_failover"
 local RESULTS = "/var/run/" .. CONFIG .. "_test/r/"
 local MAX_EVENTS = 50
+local COMMAND = DIR .. "/command"
 
 local function readfile(path)
 	local f = io.open(path, "r")
@@ -71,56 +83,23 @@ end
 
 -- ---------------------------------------------------------------- router state
 
--- A fresh read of the configuration: what the logic needs, plus where the
--- server in use is stored.
+-- A fresh read of the configuration.
 local function read_config()
-	local c = uci.cursor()
-	local all = c:get_all(CONFIG) or {}
-	local global, failover = {}, all.failover or {}
-	local servers, order = {}, {}
-	for name, s in pairs(all) do
-		if s[".type"] == "global" then global = s end
-		if s[".type"] == "nodes" and (s.protocol == "vless" or s.protocol == "trojan") then
-			servers[name] = { favorite = s.favorite == "1", name = s.remarks or name }
-			order[#order + 1] = { id = name, index = s[".index"] or 0 }
-		end
-	end
-	table.sort(order, function(a, b) return a.index < b.index end)
-	local favorites = {}
-	for _, o in ipairs(order) do
-		if servers[o.id].favorite then favorites[#favorites + 1] = o.id end
-	end
-
-	local main = global.node and all[global.node]
-	local section, option, current = global[".name"], "node", global.node
-	if main and main.protocol == "_shunt" then
-		section, option, current = global.node, "default_node", main.default_node
-	end
-	current = current or ""
-	return {
-		enabled = failover.enabled == "1",
-		service_enabled = global.enabled == "1",
-		settings = logic.settings(failover),
-		servers = servers,
-		favorites = favorites,
-		current = current,
-		-- a section that exists but is not a single server (URL Test group)
-		other = all[current] ~= nil and servers[current] == nil,
-		manual = failover.manual_node,
-		active = failover.active_node,
-		section = section,
-		option = option,
-	}
+	return auto.state(auto.sections(uci.cursor()))
 end
 
-local function set_option(section, option, value)
+-- Apply a plan of auto.lua.
+local function change(make)
 	local c = uci.cursor()
-	if value == nil or value == "" then
-		c:delete(CONFIG, section, option)
-	else
-		c:set(CONFIG, section, option, value)
-	end
-	return c:commit(CONFIG)
+	local p = make(auto.sections(c))
+	if not p then return false end
+	return auto.execute(c, p), p
+end
+
+local function set_failover(option, value)
+	return change(function(sections)
+		return { add = auto.plan_ensure(sections).add, set = { { "failover", option, value } } }
+	end)
 end
 
 local function main_pid()
@@ -183,6 +162,24 @@ local function select_member(info, tag)
 	return code == 200 and type(proxy) == "table" and proxy.now == tag
 end
 
+-- Connections that still go through a server that failed: close them, so the
+-- programs open new ones through the server in use now. (A planned change
+-- leaves open connections where they are.)
+local function close_connections(tag)
+	local code, data = clash("GET", "/connections")
+	if code ~= 200 or type(data) ~= "table" then return end
+	local n = 0
+	for _, conn in ipairs(data.connections or {}) do
+		for _, chain in ipairs(conn.chains or {}) do
+			if chain == tag and n < 500 then
+				n = n + 1
+				clash("DELETE", "/connections/" .. urlencode(conn.id))
+				break
+			end
+		end
+	end
+end
+
 local function test_url()
 	local c = uci.cursor()
 	local mode = c:get(CONFIG, "global_test", "url_mode")
@@ -229,10 +226,18 @@ function env.probe(ids)
 	return results
 end
 
+function env.wall()
+	return os.time()
+end
+
+function env.random(n)
+	return math.random(n)
+end
+
 function env.persist(manual, active)
 	local cfg = read_config()
-	if (cfg.manual or "") ~= manual then set_option("failover", "manual_node", manual) end
-	if (cfg.active or "") ~= active then set_option("failover", "active_node", active) end
+	if cfg.manual ~= manual then set_failover("manual_node", manual ~= "" and manual or nil) end
+	if cfg.current ~= active then set_failover("active_node", active ~= "" and active or nil) end
 end
 
 -- Does the server that was just selected work? Asked of the running instance
@@ -254,32 +259,38 @@ local function reload()
 	return ok_call(APP .. " reload")
 end
 
-function env.switch(id, from)
+local function selected(info)
+	local code, proxy = clash("GET", "/proxies/" .. urlencode(info.selector))
+	if code == 200 and type(proxy) == "table" then return proxy.now end
+	return nil
+end
+
+function env.switch(id, from, reason)
 	local cfg = read_config()
 	-- the user may have changed something while the servers were tested
-	if not cfg.enabled or not cfg.service_enabled or cfg.current ~= from
-		or not cfg.servers[id] or not cfg.servers[id].favorite or not cfg.section then
+	if not cfg.enabled or cfg.paused or not cfg.service_enabled or not cfg.used
+		or cfg.current ~= from or not cfg.servers[id] then
 		return "aborted"
 	end
 	if service_busy() or subscribe_busy() or not main_pid() then return "aborted" end
 
 	local function store(value)
-		return set_option(cfg.section, cfg.option, value)
+		return set_failover("active_node", value ~= "" and value or nil)
 	end
+	local failed_server = reason == "unavailable" or reason == "removed"
 
 	local info = selector_info()
 	if info and info.members[id] then
 		-- the server is part of the running configuration: select it there,
 		-- without a restart, and save it only once it has proved to work (a
 		-- failed attempt writes nothing to flash)
-		local previous
-		local code, proxy = clash("GET", "/proxies/" .. urlencode(info.selector))
-		if code == 200 and type(proxy) == "table" then previous = proxy.now end
+		local previous = selected(info)
 		local result = "failed"
 		if select_member(info, info.members[id]) and verify(id, info.members[id]) then
 			if read_config().current ~= from then
 				result = "aborted"
 			elseif store(id) then
+				if failed_server and previous and previous ~= info.members[id] then close_connections(previous) end
 				return "ok"
 			end
 		end
@@ -287,7 +298,7 @@ function env.switch(id, from)
 		return result
 	end
 
-	-- a favorite added since the last start: load it (app.sh reload checks
+	-- a server added since the last start: load it (app.sh reload checks
 	-- the new configuration first and keeps the old instance if it fails)
 	if not store(id) then return "failed" end
 	if reload() then
@@ -307,8 +318,8 @@ local function sync_selector(cfg)
 	local info = selector_info()
 	local tag = info and info.members[cfg.current]
 	if not tag then return end
-	local code, proxy = clash("GET", "/proxies/" .. urlencode(info.selector))
-	if code == 200 and type(proxy) == "table" and proxy.now ~= tag then select_member(info, tag) end
+	local now = selected(info)
+	if now and now ~= tag then select_member(info, tag) end
 end
 
 -- ---------------------------------------------------------------- log, status
@@ -323,7 +334,7 @@ end
 function env.log(e)
 	local cfg = read_config()
 	local function name(id)
-		return id and cfg.servers[id] and cfg.servers[id].name or id
+		return id and id ~= "" and (cfg.names[id] or id) or nil
 	end
 	local entry = {
 		time = os.time(), reason = e.reason, result = e.result, error = e.error, delay = e.delay,
@@ -333,7 +344,7 @@ function env.log(e)
 	while #events > MAX_EVENTS do table.remove(events, 1) end
 	writefile(DIR .. "/events.json", jsonc.stringify(events))
 	-- the system log: names and reasons only, no connection settings
-	local msg = string.format("Automatic Failover: %s (%s)", e.reason, e.result)
+	local msg = string.format("Automatic Selection: %s (%s)", e.reason, e.result)
 	if e.from then msg = msg .. ", from [" .. tostring(name(e.from)) .. "]" end
 	if e.to then msg = msg .. " to [" .. tostring(name(e.to)) .. "]" end
 	if e.delay then msg = msg .. ", " .. e.delay .. " ms" end
@@ -346,98 +357,223 @@ local function write_status(c, cfg, delay)
 		return t and math.floor(wall + (t - now)) or nil
 	end
 	local last = c.last
-	if c.last_switch and not c.last_switch.time then c.last_switch.time = wall end
+	local up, tested = c:counts(cfg.candidates)
+	local switch = c.last_switch
+	if switch then
+		switch = { from = switch.from, to = switch.to, delay = switch.delay, reason = switch.reason, time = switch.time,
+			from_name = cfg.names[switch.from], to_name = cfg.names[switch.to] }
+	end
 	writefile(DIR .. "/status.json", jsonc.stringify({
 		state = c.status,
-		current = cfg.current,
-		current_name = cfg.servers[cfg.current] and cfg.servers[cfg.current].name or nil,
-		favorites = #cfg.favorites,
 		fails = c.fails,
+		available = up,
+		tested = tested,
+		testing = c.job ~= nil,
+		clock_unset = c.clock_unset and true or false,
 		last = last and { id = last.id, ok = last.ok, delay = last.delay, time = at(last.time) } or nil,
-		last_switch = c.last_switch,
-		next_check = wall + delay,
+		last_switch = switch,
+		next_check = c.check_at and at(c.check_at) or (delay > 0 and wall + delay or nil),
+		next_scan = c.scan_at and at(c.scan_at) or nil,
+		next_schedule = c.next_schedule,
 		cooldown_until = (c.cooldown_until and c.cooldown_until > now) and at(c.cooldown_until) or nil,
 	}))
 end
 
 -- ---------------------------------------------------------------- service
 
+local function file_state(path)
+	local st = nfs.stat(path)
+	return st and (st.mtime .. ":" .. st.size .. ":" .. st.ino) or "-"
+end
+
 local function run()
 	nfs.mkdirr(DIR)
 	local lock = nixio.open(DIR .. "/daemon.lock", "w")
 	if not lock or not lock:lock("tlock") then
-		io.stderr:write("Easy VLESS: Automatic Failover is already running\n")
+		io.stderr:write("Easy VLESS: Automatic Selection is already running\n")
 		os.exit(1)
 	end
 	load_events()
+	os.remove(COMMAND)
+	math.randomseed(os.time() + uptime())
 	local c = logic.new(env)
-	-- what makes the next check due at once. A change of the favorite list
-	-- alone does not, while the server in use is being watched: it would count
-	-- as another check of that server.
-	local function signature(cfg)
-		local server = cfg.servers[cfg.current]
-		local watching = c.status == "ok" or c.status == "degraded" or c.status == "confirming"
-		return table.concat({ tostring(cfg.enabled), tostring(cfg.service_enabled), cfg.current,
-			cfg.manual or "", tostring(server and server.favorite), jsonc.stringify(cfg.settings),
-			watching and "" or table.concat(cfg.favorites, " ") }, "|")
+
+	local cfg, seen
+	local function load()
+		seen = file_state("/etc/config/" .. CONFIG)
+		cfg = read_config()
 	end
+	load()
 	while true do
-		local cfg = read_config()
-		cfg.running = cfg.service_enabled and main_pid() ~= nil
-		if cfg.running and cfg.enabled and not service_busy() then sync_selector(cfg) end
-		local ok, delay = pcall(c.step, c, cfg)
+		local running = cfg.service_enabled and main_pid() ~= nil
+		if running and cfg.enabled and cfg.used and not service_busy() then sync_selector(cfg) end
+		local command = (readfile(COMMAND) or ""):match("^(%a+)")
+		os.remove(COMMAND)
+		local snap = {
+			enabled = cfg.enabled, running = running, paused = cfg.paused, used = cfg.used,
+			settings = cfg.settings, servers = cfg.servers, candidates = cfg.candidates,
+			current = cfg.current, manual = cfg.manual, command = command,
+		}
+		local ok, delay = pcall(c.step, c, snap)
 		if not ok then
-			os.execute("logger -t easy_vless " .. q("Automatic Failover: " .. tostring(delay):sub(1, 300)))
+			os.execute("logger -t easy_vless " .. q("Automatic Selection: " .. tostring(delay):sub(1, 300)))
+			c.job = nil
 			delay = logic.RETRY
 		end
-		cfg = read_config()
-		delay = math.max(1, delay)
+		delay = math.max(0, delay)
+		load()
 		write_status(c, cfg, delay)
-		local seen, due = signature(cfg), uptime() + delay
-		-- states in which the step has stored the server in use: another one
-		-- now was selected meanwhile (also while servers were being tested)
-		local tracking = c.status ~= "stopped" and c.status ~= "disabled" and c.status ~= "not_applicable"
+		-- until then, or until something changes: the configuration, a
+		-- button, or the service started / stopped
+		local due, pid = uptime() + delay, main_pid()
+		if delay == 0 then nixio.nanosleep(0, 200000000) end
 		while uptime() < due do
 			nixio.nanosleep(2)
-			local fresh = read_config()
-			if signature(fresh) ~= seen or (tracking and fresh.active and fresh.active ~= fresh.current) then break end
+			if nfs.access(COMMAND) or main_pid() ~= pid or file_state("/etc/config/" .. CONFIG) ~= seen then break end
 		end
+		if file_state("/etc/config/" .. CONFIG) ~= seen then load() end
 	end
+end
+
+local function daemon_alive()
+	return ok_call("busybox pgrep -f " .. q("failover\\.lua run"))
 end
 
 local function status()
 	local cfg = read_config()
 	local state = jsonc.parse(readfile(DIR .. "/status.json") or "")
 	local t = jsonc.parse(readfile(DIR .. "/events.json") or "")
-	local alive = ok_call("busybox pgrep -f " .. q("failover\\.lua run"))
+	local alive = daemon_alive()
+	local targets = {}
+	for _, x in ipairs(cfg.targets) do
+		targets[#targets + 1] = { key = x.key, name = x.name, value = x.value, kind = x.kind }
+	end
+	local previous = {}
+	for _, entry in ipairs(cfg.previous) do previous[#previous + 1] = entry end
 	print(jsonc.stringify({
 		ok = true,
 		enabled = cfg.enabled,
+		paused = cfg.paused,
 		service_enabled = cfg.service_enabled,
+		service_running = main_pid() ~= nil,
 		running = alive,
-		settings = cfg.settings,
+		settings = {
+			mode = cfg.settings.mode, source = cfg.settings.source, threshold = cfg.settings.threshold,
+			interval = cfg.settings.interval, tolerance = cfg.settings.tolerance,
+			scan_interval = cfg.settings.scan_interval,
+		},
+		features = logic.features(cfg.settings),
 		current = cfg.current,
+		current_name = cfg.names[cfg.current],
 		manual = cfg.manual,
-		favorites = #cfg.favorites,
+		candidates = #cfg.candidates,
+		servers = #cfg.list,
+		favorites = #logic.candidates(cfg.list, "favorites"),
+		subscription_name = cfg.subscription_name,
+		targets = targets,
+		previous = previous,
 		status = alive and type(state) == "table" and state or nil,
 		events = type(t) == "table" and t or {},
 		now = os.time(),
 	}))
 end
 
-local function apply()
+-- Give the running instance the configuration that matches the saved
+-- settings. force: the targets changed, always reload.
+local function apply(force)
 	local cfg = read_config()
 	if not cfg.service_enabled or not main_pid() then return end
 	local info = selector_info()
-	local wanted = cfg.enabled and cfg.servers[cfg.current] ~= nil
-	-- only when the running configuration does not match
-	local stale = (wanted and not info) or (not wanted and info)
-	if wanted and info then
-		for _, id in ipairs(cfg.favorites) do
-			if not info.members[id] then stale = true end
-		end
+	local stale = force
+	if cfg.used and not info then stale = true end
+	if cfg.used and info and cfg.current ~= "" and not info.members[cfg.current] then stale = true end
+	if not cfg.used and info then stale = true end
+	if stale then
+		reload()
+	elseif cfg.used then
+		sync_selector(cfg)
 	end
-	if stale then reload() end
+end
+
+local function service(action)
+	if nfs.access("/etc/init.d/easy_vless_failover") then
+		ok_call("/etc/init.d/easy_vless_failover " .. action)
+	end
+end
+
+local function reply(ok, err, extra)
+	local t = extra or {}
+	t.ok = ok and true or false
+	t.error = err
+	print(jsonc.stringify(t))
+end
+
+local function keys_of(value)
+	if value == "all" then return nil end
+	local keys = {}
+	for k in tostring(value or ""):gmatch("[%w_]+") do keys[#keys + 1] = k end
+	return keys
+end
+
+local actions = {}
+
+function actions.enable(value)
+	local keys = keys_of(value)
+	local ok, p = change(function(sections)
+		local plan = auto.plan_apply(sections, keys)
+		plan.set[#plan.set + 1] = { "failover", "enabled", "1" }
+		plan.set[#plan.set + 1] = { "failover", "paused", nil }
+		return plan
+	end)
+	if not ok then return reply(false, "commit") end
+	apply(p.changed > 0)
+	service("restart")
+	reply(true, nil, { changed = p.changed })
+end
+
+function actions.targets(value)
+	local keys = keys_of(value)
+	local ok, p = change(function(sections) return auto.plan_apply(sections, keys) end)
+	if not ok then return reply(false, "commit") end
+	if p.changed > 0 then apply(true) end
+	reply(true, nil, { changed = p.changed })
+end
+
+function actions.disable(value)
+	if value ~= "restore" and value ~= "keep" then return reply(false, "action") end
+	local ok = change(function(sections) return auto.plan_disable(sections, value == "restore") end)
+	if not ok then return reply(false, "commit") end
+	service("restart")
+	os.remove(DIR .. "/status.json")
+	apply(true)
+	reply(true)
+end
+
+function actions.select(id)
+	if not valid_id(id) then return reply(false, "unknown") end
+	local ok = change(function(sections) return auto.plan_select(sections, id) end)
+	if not ok then return reply(false, "unknown") end
+	apply(false)
+	reply(true)
+end
+
+function actions.pause()
+	reply(set_failover("paused", "1"))
+end
+
+function actions.resume()
+	change(function(sections)
+		return { add = auto.plan_ensure(sections).add, set = { { "failover", "paused", nil }, { "failover", "manual_node", nil } } }
+	end)
+	reply(true)
+end
+
+function actions.command(value)
+	if value ~= "best" and value ~= "next" then return reply(false, "action") end
+	local cfg = read_config()
+	if not (cfg.enabled and cfg.used and daemon_alive() and main_pid()) then return reply(false, "not_running") end
+	nfs.mkdirr(DIR)
+	reply(writefile(COMMAND, value .. "\n"))
 end
 
 local cmd = arg[1]
@@ -447,7 +583,9 @@ elseif cmd == "status" then
 	status()
 elseif cmd == "apply" then
 	apply()
+elseif actions[cmd] then
+	actions[cmd](arg[2])
 else
-	io.stderr:write("usage: failover.lua run | status | apply\n")
+	io.stderr:write("usage: failover.lua run | status | apply | enable | targets | disable | select | pause | resume | command\n")
 	os.exit(1)
 end
