@@ -126,7 +126,7 @@ done
 echo "== screenshots"
 # the screenshots of the current release must be shown in README.md, and
 # every image README.md shows must exist and be a PNG
-for img in main-11 node-list-11 connection-diagnostics-10; do
+for img in main-13 node-list-13 connection-diagnostics-13; do
 	grep -qF "(docs/images/${img}.png)" README.md || bad "README.md does not show docs/images/${img}.png"
 done
 for f in $(grep -oE '\(docs/images/[^)]+\)' README.md | tr -d '()' | sort -u); do
@@ -216,14 +216,24 @@ else
 fi
 grep -qF "releases/download/${IT}/install.sh" scripts/install.sh && ok "install.sh header URL uses ${IT}" || bad "install.sh header URL does not use ${IT}"
 # README: release URLs and package file names of this version only
-grep -qF "releases/download/${IT}/install.sh" README.md && ok "README installer URL uses ${IT}" || bad "README installer URL does not use ${IT}"
-grep -qF "easy-vless_${IV}_all.ipk" README.md && ok "README package names use ${IV}" || bad "README package names do not use ${IV}"
+# The README may already describe the next release (its code is merged after it
+# was checked on a router); never an older one.
+DV=$(sed -n 's/.*\*\*Текущая версия: \([0-9][0-9.]*-r[0-9]*\)\*\*.*/\1/p' README.md | head -n 1)
+if [ -n "$DV" ] && [ "$DV" != "$IV" ] && [ "$(printf '%s\n%s\n' "$DV" "$IV" | sort -V | tail -n 1)" = "$DV" ]; then
+	echo "NOTE: README.md describes ${DV}, the code in this branch is ${IV}"
+else
+	DV=$IV
+fi
+DT="v${DV%-r*}"
+[ "${DV##*-r}" = 1 ] || DT="v${DV}"
+grep -qF "releases/download/${DT}/install.sh" README.md && ok "README installer URL uses ${DT}" || bad "README installer URL does not use ${DT}"
+grep -qF "easy-vless_${DV}_all.ipk" README.md && ok "README package names use ${DV}" || bad "README package names do not use ${DV}"
 # 1.2.0: the .apk packages for OpenWrt 25.12 (name-version.apk)
-grep -qF "easy-vless-${IV}.apk" README.md && grep -qF "luci-app-easy-vless-${IV}.apk" README.md && ok "README .apk names use ${IV}" || bad "README .apk names do not use ${IV}"
+grep -qF "easy-vless-${DV}.apk" README.md && grep -qF "luci-app-easy-vless-${DV}.apk" README.md && ok "README .apk names use ${DV}" || bad "README .apk names do not use ${DV}"
 stale=$(grep -hoE 'releases/download/v[0-9][^/ )]*|(easy-vless|easy-vless-sing-box|luci-app-easy-vless)_[0-9][^_ ]*_all\.ipk|(easy-vless|easy-vless-sing-box|luci-app-easy-vless)-[0-9][^ `]*\.apk' README.md docs/technical.md \
-	| grep -vF -e "releases/download/${IT}" -e "_${IV}_all.ipk" -e "-${IV}.apk" | sort -u)
+	| grep -vF -e "releases/download/${DT}" -e "_${DV}_all.ipk" -e "-${DV}.apk" | sort -u)
 [ -z "$stale" ] && ok "README and docs/technical.md have no other release versions" || bad "README or docs/technical.md mention other release versions: $(echo "$stale" | tr '\n' ' ')"
-grep -qF "**Текущая версия: ${IV}**" README.md && ok "README current version ${IV}" || bad "README current version is not ${IV}"
+grep -qF "**Текущая версия: ${DV}**" README.md && ok "README current version ${DV}" || bad "README current version is not ${DV}"
 
 echo "== local paths, credentials, development leftovers"
 # Text files only; this script is excluded because it contains the patterns.
