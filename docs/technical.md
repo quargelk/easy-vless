@@ -1,6 +1,6 @@
 # Easy VLESS — техническая документация
 
-Для разработчиков и опытных пользователей. Как пользоваться Easy VLESS — в [README](../README.md); здесь — устройство, конфигурация, installer, ручная и офлайн-установка, пакеты, тесты и сборка.
+Для разработчиков и опытных пользователей. Установка — в [README](../README.md), страницы и настройки — в [руководстве пользователя](guide.md); здесь — устройство, конфигурация, installer, ручная и офлайн-установка, пакеты, тесты и сборка.
 
 ## Содержание
 
@@ -246,11 +246,7 @@ LuCI опрашивает `state` раз в 1,5 с, пока идут прове
 
 ## Installer
 
-```sh
-wget -O /tmp/install.sh https://github.com/quargelk/easy-vless/releases/download/v1.2.0/install.sh
-sh /tmp/install.sh --check
-sh /tmp/install.sh
-```
+Installer 1.2.0 сам скачивает пакеты через `wget`. Сейчас это не работает с `github.com`: `uclient-fetch` (проверено на OpenWrt 24.10.3 и 25.12.6) не читает строку HTTP-заголовка длиннее 4096 байт и завершается по `Connection timed out`, а GitHub присылает `Content-Security-Policy` длиннее. Поэтому файлы релиза скачиваются `curl`, а installer запускается с `--local` — команды есть в [README](../README.md#установка). Без `--local` он работает с HTTPS-зеркалом (`--base-url`), если оно таких заголовков не присылает.
 
 По шагам (при любой ошибке installer останавливается; до шага 6 на роутере ничего не меняется, кроме списков пакетов и, если нужно, времени по NTP):
 
@@ -333,13 +329,13 @@ Installer проверит подпись и SHA256, установит TLS-би
 
 ## Ручная установка
 
-Скачайте файлы релиза в одну директорию и проверьте контрольные суммы (перед этим проверьте время и HTTPS):
+Скачайте файлы релиза в одну директорию и проверьте контрольные суммы. Нужны `curl` (`opkg install curl` / `apk add curl`), правильное время и HTTPS:
 
 ```sh
 mkdir -p /tmp/easy-vless && cd /tmp/easy-vless
-for f in SHA256SUMS easy-vless_1.2.0-r1_all.ipk easy-vless-sing-box_1.2.0-r1_all.ipk luci-app-easy-vless_1.2.0-r1_all.ipk install.sh; do
-	wget "https://github.com/quargelk/easy-vless/releases/download/v1.2.0/$f"
-done
+R=https://github.com/quargelk/easy-vless/releases/download/v1.2.0
+curl -fLO $R/SHA256SUMS
+for f in $(awk '{print $2}' SHA256SUMS); do curl -fLO $R/$f; done
 sha256sum -c SHA256SUMS
 ```
 
@@ -354,7 +350,7 @@ opkg install ./luci-app-easy-vless_1.2.0-r1_all.ipk
 /etc/init.d/easy_vless enable
 ```
 
-OpenWrt 25.12 (`apk`): скачайте вместо `.ipk` файлы `easy-vless-1.2.0-r1.apk`, `easy-vless-sing-box-1.2.0-r1.apk`, `luci-app-easy-vless-1.2.0-r1.apk`, проверьте `SHA256SUMS` и выполните то же, что делает installer:
+OpenWrt 25.12 (`apk`): вместо `.ipk` используются `easy-vless-1.2.0-r1.apk`, `easy-vless-sing-box-1.2.0-r1.apk`, `luci-app-easy-vless-1.2.0-r1.apk` (команды выше скачивают оба формата); выполните то же, что делает installer:
 
 ```sh
 apk update
