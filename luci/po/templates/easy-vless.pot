@@ -370,15 +370,15 @@ msgid "Action"
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/easy_vless/auto.js
-msgid "Take the fastest available server"
+msgid "Fastest available"
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/easy_vless/auto.js
-msgid "Take another random available server"
+msgid "Random other server"
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/easy_vless/auto.js
-msgid "Take the next available server of the list"
+msgid "Next in the list"
 msgstr ""
 
 #: luci/htdocs/luci-static/resources/easy_vless/auto.js

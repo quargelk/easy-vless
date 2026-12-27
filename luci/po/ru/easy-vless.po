@@ -371,16 +371,16 @@ msgid "Action"
 msgstr "Действие"
 
 #: luci/htdocs/luci-static/resources/easy_vless/auto.js
-msgid "Take the fastest available server"
-msgstr "Выбрать самый быстрый доступный сервер"
+msgid "Fastest available"
+msgstr "Самый быстрый"
 
 #: luci/htdocs/luci-static/resources/easy_vless/auto.js
-msgid "Take another random available server"
-msgstr "Выбрать другой случайный доступный сервер"
+msgid "Random other server"
+msgstr "Случайный другой"
 
 #: luci/htdocs/luci-static/resources/easy_vless/auto.js
-msgid "Take the next available server of the list"
-msgstr "Переключиться на следующий доступный сервер"
+msgid "Next in the list"
+msgstr "Следующий по списку"
 
 #: luci/htdocs/luci-static/resources/easy_vless/auto.js
 msgid "Always change the server"

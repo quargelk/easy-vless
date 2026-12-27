@@ -394,9 +394,9 @@ return baseclass.extend({
 		};
 
 		o = depends(option('schedule', form.ListValue, 'schedule_action', _('Action')), scheduled);
-		o.value('fastest', _('Take the fastest available server'));
-		o.value('random', _('Take another random available server'));
-		o.value('next', _('Take the next available server of the list'));
+		o.value('fastest', _('Fastest available'));
+		o.value('random', _('Random other server'));
+		o.value('next', _('Next in the list'));
 		o.default = 'fastest';
 
 		depends(flag('schedule', 'schedule_force', _('Always change the server'),
