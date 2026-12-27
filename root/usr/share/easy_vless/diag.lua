@@ -452,7 +452,7 @@ local function selected_node(all)
 	end
 	local function proxy(id)
 		local n = id and byname[id]
-		return n and n[".type"] == "nodes" and (N.is_server(n) or n.protocol == "_urltest")
+		return n and n[".type"] == "nodes" and (N.is_server(n) or n.protocol == "_urltest" or n.protocol == "_auto")
 	end
 	local node = global and global.node
 	if not node or node == "" then return { kind = "none" } end
@@ -471,6 +471,13 @@ local function selected_node(all)
 		if not id then return { kind = "direct" } end
 	end
 	local n = byname[id]
+	-- the Automatic target: report the server it uses now
+	if n.protocol == "_auto" then
+		local auto = require "luci.easy_vless.auto"
+		id = auto.state(auto.sections(api.uci)).current
+		n = id and byname[id]
+		if not (n and N.is_server(n)) then return { kind = "missing", id = "automatic" } end
+	end
 	if n.protocol == "_urltest" then
 		local members = type(n.urltest_node) == "table" and #n.urltest_node or (n.urltest_node and 1 or 0)
 		return { kind = "group", id = id, name = n.remarks, members = members }
