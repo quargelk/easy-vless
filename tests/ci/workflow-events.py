@@ -8,6 +8,8 @@
                                     (post-merge build)
   push of a v* tag                  release pipeline only: checks, build,
                                     build-apk, dist, release
+  documentation only                pull request or push to main: checks
+                                    (tests/ci/change-kind.sh decides)
 
 The jobs of an event are computed from the workflow itself: the job-level
 "if" (github.event_name == '...', startsWith(github.ref, '...') with !, &&,
@@ -16,8 +18,11 @@ skipped, as on GitHub.
 
   python3 tests/ci/workflow-events.py [.github/workflows/build.yml]
 """
+import os
 import re
+import subprocess
 import sys
+import tempfile
 
 import yaml
 
@@ -34,7 +39,7 @@ def check(ok, msg):
         FAILED.append(msg)
 
 
-def cond(expr, event, ref):
+def cond(expr, event, ref, code=True):
     """Evaluate a job-level "if" for github.event_name/github.ref (only the forms used here)."""
     if expr is None:
         return True
@@ -43,6 +48,7 @@ def cond(expr, event, ref):
     if m:
         e = m.group(1).strip()
     e = re.sub(r"github\.event_name\s*==\s*'([^']*)'", lambda m: repr(event == m.group(1)), e)
+    e = re.sub(r"needs\.checks\.outputs\.code\s*!=\s*'false'", lambda m: repr(code), e)
     e = re.sub(r"startsWith\(\s*github\.ref\s*,\s*'([^']*)'\s*\)",
                lambda m: repr(ref.startswith(m.group(1))), e)
     e = e.replace("&&", " and ").replace("||", " or ")
@@ -71,13 +77,13 @@ def matrix_size(job):
 jobs = wf["jobs"]
 
 
-def running(event, ref):
+def running(event, ref, code=True):
     run = {}
 
     def runs(name):
         if name not in run:
             job = jobs[name]
-            run[name] = cond(job.get("if"), event, ref) and all(runs(n) for n in needs(job))
+            run[name] = cond(job.get("if"), event, ref, code) and all(runs(n) for n in needs(job))
         return run[name]
 
     return {n: matrix_size(jobs[n]) for n in jobs if runs(n)}
@@ -106,6 +112,47 @@ for label, event, ref, want in EVENTS:
     r = running(event, ref)
     print("  %-26s %s" % (label + ":", ", ".join("%s%s" % (n, " (x%d)" % c if c > 1 else "") for n, c in r.items())))
     check(set(r) == want, "%s: exactly %s" % (label, ", ".join(sorted(want))))
+
+for label, event, ref, want in EVENTS[:2]:
+    r = running(event, ref, code=False)
+    check(set(r) == {"checks"}, "%s, documentation only: checks alone" % label)
+
+# change-kind.sh on a throw-away repository
+kind = os.path.abspath(os.path.join(os.path.dirname(__file__), "change-kind.sh"))
+with tempfile.TemporaryDirectory() as d:
+    def git(*a):
+        return subprocess.run(["git", "-C", d, "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                               "-c", "commit.gpgsign=false"] + list(a), check=True, capture_output=True, text=True).stdout.strip()
+
+    def commit(*files):
+        for f in files:
+            p = os.path.join(d, f)
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "a") as out:
+                out.write("x\n")
+        git("add", "-A")
+        git("commit", "-qm", "c")
+        return git("rev-parse", "HEAD")
+
+    def says(event, ref, base):
+        return subprocess.run(["sh", kind, event, ref, base], cwd=d, capture_output=True, text=True).stdout.strip()
+
+    git("init", "-q")
+    first = commit("Makefile")
+    commit("README.md", "docs/guide.md", "docs/images/a.png")
+    check(says("pull_request", "refs/pull/1/merge", first) == "code=false", "change-kind: README and docs/ are documentation")
+    check(says("push", "refs/heads/main", first) == "code=false", "change-kind: a documentation push to main")
+    check(says("workflow_dispatch", "refs/heads/main", first) == "code=true", "change-kind: workflow_dispatch is always full")
+    check(says("push", "refs/tags/v1", first) == "code=true", "change-kind: a tag is always built")
+    check(says("push", "refs/heads/main", "0" * 40) == "code=true", "change-kind: unknown base means code")
+    for n, f in enumerate(("root/a.md", "scripts/install.sh", "tests/x.lua", ".github/workflows/build.yml", "luci/po/ru.po")):
+        before = git("rev-parse", "HEAD")
+        commit(f, "docs/guide.md")
+        check(says("pull_request", "refs/pull/1/merge", before) == "code=true", "change-kind: %s needs the full CI" % f)
+    before = git("rev-parse", "HEAD")
+    git("mv", "Makefile", "docs/Makefile")
+    git("commit", "-qm", "m")
+    check(says("pull_request", "refs/pull/1/merge", before) == "code=true", "change-kind: moving code into docs/ is a code change")
 
 check(matrix_size(jobs["runtime-tests"]) >= 52, "runtime-tests matrix: %d jobs (13 targets x 4 groups)" % matrix_size(jobs["runtime-tests"]))
 targets = (jobs["runtime-tests"].get("strategy") or {}).get("matrix", {}).get("target", [])

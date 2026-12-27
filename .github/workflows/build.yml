@@ -7,6 +7,12 @@ name: Build easy-vless packages
 #   push of a v* tag                 release pipeline: checks, build, release;
 #                                    release requires a successful full CI
 #                                    run for the same tree
+#   documentation only               a pull request or push to main that
+#                                    changes docs/ and root *.md files only
+#                                    (tests/ci/change-kind.sh): checks; the
+#                                    other jobs are skipped, so the required
+#                                    check "build" reports "skipped" instead
+#                                    of staying pending
 #
 # Jobs:
 #   checks         static checks (tests/static-checks.sh): shell/Lua/JS/JSON
@@ -108,9 +114,9 @@ on:
       - 'luci/**'
       - 'scripts/**'
       - 'tests/**'
-      - 'docs/images/**'
+      - 'docs/**'
       - 'reference/**'
-      - 'README.md'
+      - '*.md'
       - 'LICENSE'
       - '.gitignore'
       - '.gitattributes'
@@ -123,9 +129,9 @@ on:
       - 'luci/**'
       - 'scripts/**'
       - 'tests/**'
-      - 'docs/images/**'
+      - 'docs/**'
       - 'reference/**'
-      - 'README.md'
+      - '*.md'
       - 'LICENSE'
       - '.gitignore'
       - '.gitattributes'
@@ -158,6 +164,8 @@ jobs:
   checks:
     runs-on: ubuntu-22.04
     timeout-minutes: 10
+    outputs:
+      code: ${{ steps.kind.outputs.code }}
     steps:
       - name: Checkout easy-vless
         uses: actions/checkout@v4
@@ -169,6 +177,12 @@ jobs:
           set -euxo pipefail
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends lua5.1 python3-yaml
+
+      - name: Documentation only?
+        id: kind
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: sh tests/ci/change-kind.sh "${GITHUB_EVENT_NAME}" "${GITHUB_REF}" "${BASE}" | tee -a "${GITHUB_OUTPUT}"
 
       - name: CI event separation (pull request = full CI, main = build, tag = release only)
         run: python3 tests/ci/workflow-events.py .github/workflows/build.yml
@@ -190,6 +204,8 @@ jobs:
           STATIC_BASE="${base:-HEAD}" bash tests/static-checks.sh
 
   build:
+    needs: checks
+    if: ${{ needs.checks.outputs.code != 'false' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:
@@ -839,6 +855,8 @@ jobs:
   # OpenWrt 25.12: the same package Makefile built by the official 25.12 SDK
   # gives genuine apk v3 packages (apk mkpkg of the SDK, not renamed .ipk).
   build-apk:
+    needs: checks
+    if: ${{ needs.checks.outputs.code != 'false' }}
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:
