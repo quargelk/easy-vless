@@ -8,7 +8,7 @@
 # wget of OpenWrt 24.x (uclient-fetch) cannot read the long response headers
 # of github.com and reports "Connection timed out": curl is used instead.
 #   opkg update && opkg install curl    # OpenWrt 24.x (25.x: apk add curl)
-#   curl -fL -o /tmp/install.sh https://github.com/quargelk/easy-vless/releases/download/v1.3.0/install.sh
+#   curl -fL -o /tmp/install.sh https://github.com/quargelk/easy-vless/releases/download/v1.4.0/install.sh
 #   sh /tmp/install.sh --check          # only check the router, install nothing
 #   sh /tmp/install.sh                  # install
 #
@@ -78,8 +78,8 @@
 
 set -u
 
-EV_VERSION="1.3.0-r1"
-EV_TAG="v1.3.0"
+EV_VERSION="1.4.0-r1"
+EV_TAG="v1.4.0"
 EV_REPO="quargelk/easy-vless"
 EV_BASE_URL="https://github.com/${EV_REPO}/releases/download/${EV_TAG}"
 # Release date of this installer: a system clock before this date is certainly

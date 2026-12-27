@@ -445,7 +445,7 @@ sc_tlsboot() {
 # uninstall and reinstall.
 # the configuration without the sections this release adds
 cfg_without_new() {
-	uci export easy_vless | awk '/^config /{ skip = ($2 == "global_test" || $2 == "failover") } !skip && NF'
+	uci export easy_vless | awk '/^config /{ skip = ($2 == "global_test" || $2 == "failover" || $3 == "\047automatic\047") } !skip && NF'
 }
 # release_files TAG DIR: the published files of a release. curl, because the
 # wget of OpenWrt 24.10 cannot read the long response headers of github.com
@@ -517,8 +517,16 @@ sc_upgrade() {
 	cfg_without_new >/tmp/cfg-before
 	direct_before="$(md5sum </usr/share/easy_vless/direct_ip)"
 
-	note "upgrade 1.2.0-r1 -> $V"
-	expect_ok "upgrade 1.2.0-r1 -> $V" "installed now: 1.2.0-r1" --local "$DIST" --no-start
+	note "upgrade to the published 1.3.0-r1 with its own installer"
+	release_files v1.3.0 /tmp/rel-130
+	check "v1.3.0 release downloaded from GitHub over HTTPS" 'grep -q "EV_VERSION=\"1.3.0-r1\"" /tmp/rel-130/install.sh'
+	sh /tmp/rel-130/install.sh --local /tmp/rel-130 --no-start >"$LOG" 2>&1; RC=$?
+	[ "$RC" = 0 ] && grep -q "installed now: 1.2.0-r1" "$LOG" && ok "1.2.0-r1 -> 1.3.0-r1 with the published installer" || { bad "1.3.0-r1 upgrade (rc=$RC)"; show 30; }
+	cfg_without_new >/tmp/cfg-130
+	cmp -s /tmp/cfg-before /tmp/cfg-130 && ok "configuration unchanged by 1.2.0-r1 -> 1.3.0-r1" || { bad "configuration changed by 1.3.0-r1"; diff /tmp/cfg-before /tmp/cfg-130 | head -20; }
+
+	note "upgrade 1.3.0-r1 -> $V"
+	expect_ok "upgrade 1.3.0-r1 -> $V" "installed now: 1.3.0-r1" --local "$DIST" --no-start
 	grep -qE "free space on /: .*margin" "$LOG" && ok "upgrade checks the free space" || bad "no free space check on upgrade"
 	for p in easy-vless easy-vless-sing-box luci-app-easy-vless; do
 		check "$p upgraded to $V" "[ \"\$(installed $p)\" = \"$V\" ]"
@@ -527,7 +535,8 @@ sc_upgrade() {
 	if cmp -s /tmp/cfg-before /tmp/cfg-new; then ok "configuration (nodes, groups, rules, targets, subscription, HAPP, HWID flag) unchanged by the upgrade"
 	else bad "configuration changed by the upgrade"; diff /tmp/cfg-before /tmp/cfg-new | head -20; fi
 	check "direct IP list unchanged" "[ \"\$(md5sum </usr/share/easy_vless/direct_ip)\" = \"$direct_before\" ]"
-	check "new settings: Google test address, Automatic Failover off" '[ "$(uci -q get easy_vless.global_test.url_mode)" = google ] && [ "$(uci -q get easy_vless.failover.enabled)" = 0 ]'
+	check "new settings: Google test address, Automatic selection off with its defaults" '[ "$(uci -q get easy_vless.global_test.url_mode)" = google ] && [ "$(uci -q get easy_vless.failover.enabled)" = 0 ] && [ "$(uci -q get easy_vless.failover.mode)" = failover ] && [ "$(uci -q get easy_vless.failover.source)" = favorites ]'
+	check "the Automatic target exists, once, and nothing was moved to it" '[ "$(uci -q get easy_vless.automatic.protocol)" = _auto ] && [ "$(uci -q get easy_vless.main_router.default_node)" = evgrp ]'
 	check "failover service installed and enabled at boot, not running" '/etc/init.d/easy_vless_failover enabled && ! pgrep -f "easy_vless/failover.lua" >/dev/null'
 	uci export easy_vless >/tmp/cfg-after
 	check "HWID unchanged" "[ \"\$(cat /etc/easy_vless/hwid)\" = \"$hwid_before\" ]"
