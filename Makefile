@@ -7,7 +7,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=easy-vless
-PKG_VERSION:=1.2.0
+PKG_VERSION:=1.3.0
 PKG_RELEASE:=1
 
 PKG_LICENSE:=GPL-3.0-only
@@ -313,6 +313,8 @@ define Package/easy-vless/postinst
 	[ -f /etc/easy_vless/direct_ip.upgrade ] && mv -f /etc/easy_vless/direct_ip.upgrade /usr/share/easy_vless/direct_ip
 	/etc/init.d/easy_vless enable
 	/etc/init.d/easy_vless_failover enable
+	# prerm stopped it for an upgrade; starts only when the feature is on
+	/etc/init.d/easy_vless_failover restart >/dev/null 2>&1
 	rm -f /tmp/luci-indexcache /tmp/luci-indexcache.*
 	exit 0
 }

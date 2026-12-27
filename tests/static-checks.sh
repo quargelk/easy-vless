@@ -220,15 +220,25 @@ else
 	bad "install.sh EV_MIN_DATE '${MD}' is not a valid past date"
 fi
 grep -qF "releases/download/${IT}/install.sh" scripts/install.sh && ok "install.sh header URL uses ${IT}" || bad "install.sh header URL does not use ${IT}"
-# README: release URLs and package file names of this version only
-grep -qF "releases/download/${IT}/install.sh" README.md && ok "README installer URL uses ${IT}" || bad "README installer URL does not use ${IT}"
-grep -qF "easy-vless_${IV}_all.ipk" README.md && ok "README package names use ${IV}" || bad "README package names do not use ${IV}"
+# README: release URLs and package file names of one version only. It is
+# updated when a release is published: until then it may describe the
+# previous release, completely and consistently.
+DV=$(sed -n 's/.*\*\*Текущая версия: \([0-9][0-9.]*-r[0-9]*\)\*\*.*/\1/p' README.md | head -n 1)
+if [ -n "$DV" ] && [ "$DV" != "$IV" ] && [ "$(printf '%s\n%s\n' "$DV" "$IV" | sort -V | tail -n 1)" = "$IV" ]; then
+	echo "NOTE: README.md describes ${DV}; update it when ${IV} is published"
+else
+	DV=$IV
+fi
+DT="v${DV%-r*}"
+[ "${DV##*-r}" = 1 ] || DT="v${DV}"
+grep -qF "releases/download/${DT}/install.sh" README.md && ok "README installer URL uses ${DT}" || bad "README installer URL does not use ${DT}"
+grep -qF "easy-vless_${DV}_all.ipk" README.md && ok "README package names use ${DV}" || bad "README package names do not use ${DV}"
 # 1.2.0: the .apk packages for OpenWrt 25.12 (name-version.apk)
-grep -qF "easy-vless-${IV}.apk" README.md && grep -qF "luci-app-easy-vless-${IV}.apk" README.md && ok "README .apk names use ${IV}" || bad "README .apk names do not use ${IV}"
+grep -qF "easy-vless-${DV}.apk" README.md && grep -qF "luci-app-easy-vless-${DV}.apk" README.md && ok "README .apk names use ${DV}" || bad "README .apk names do not use ${DV}"
 stale=$(grep -hoE 'releases/download/v[0-9][^/ )]*|(easy-vless|easy-vless-sing-box|luci-app-easy-vless)_[0-9][^_ ]*_all\.ipk|(easy-vless|easy-vless-sing-box|luci-app-easy-vless)-[0-9][^ `]*\.apk' README.md docs/technical.md \
-	| grep -vF -e "releases/download/${IT}" -e "_${IV}_all.ipk" -e "-${IV}.apk" | sort -u)
+	| grep -vF -e "releases/download/${DT}" -e "_${DV}_all.ipk" -e "-${DV}.apk" | sort -u)
 [ -z "$stale" ] && ok "README and docs/technical.md have no other release versions" || bad "README or docs/technical.md mention other release versions: $(echo "$stale" | tr '\n' ' ')"
-grep -qF "**Текущая версия: ${IV}**" README.md && ok "README current version ${IV}" || bad "README current version is not ${IV}"
+grep -qF "**Текущая версия: ${DV}**" README.md && ok "README current version ${DV}" || bad "README current version is not ${DV}"
 
 echo "== local paths, credentials, development leftovers"
 # Text files only; this script is excluded because it contains the patterns.

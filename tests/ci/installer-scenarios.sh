@@ -441,8 +441,12 @@ sc_tlsboot() {
 
 # ====================================================================== upgrade
 # Upgrade chain through the published releases (real GitHub releases, their
-# own installers): 0.5.1-r1 -> 0.5.1-r2 -> this build; then uninstall and
-# reinstall.
+# own installers): 0.5.1-r1 -> 0.5.1-r2 -> 1.2.0-r1 -> this build; then
+# uninstall and reinstall.
+# the configuration without the sections this release adds
+cfg_without_new() {
+	uci export easy_vless | awk '/^config /{ skip = ($2 == "global_test" || $2 == "failover") } !skip && NF'
+}
 sc_upgrade() {
 	note "install the published 0.5.1-r1 from GitHub"
 	wget -q -O /tmp/install-051.sh https://github.com/quargelk/easy-vless/releases/download/v0.5.1/install.sh
@@ -475,15 +479,37 @@ sc_upgrade() {
 	uci export easy_vless >/tmp/cfg-r2
 	cmp -s /tmp/cfg-before /tmp/cfg-r2 && ok "configuration unchanged by 0.5.1-r1 -> 0.5.1-r2" || { bad "configuration changed by 0.5.1-r2"; diff /tmp/cfg-before /tmp/cfg-r2 | head -20; }
 
-	note "upgrade to $V"
-	expect_ok "upgrade 0.5.1-r2 -> $V" "installed now: 0.5.1-r2" --local "$DIST" --no-start
+	note "upgrade to the published 1.2.0-r1 with its own installer"
+	wget -q -O /tmp/install-120.sh https://github.com/quargelk/easy-vless/releases/download/v1.2.0/install.sh
+	check "v1.2.0 installer downloaded from GitHub over HTTPS" '[ -s /tmp/install-120.sh ] && grep -q "EV_VERSION=\"1.2.0-r1\"" /tmp/install-120.sh'
+	sh /tmp/install-120.sh --no-start >"$LOG" 2>&1; RC=$?
+	[ "$RC" = 0 ] && grep -q "installed now: 0.5.1-r2" "$LOG" && ok "0.5.1-r2 -> 1.2.0-r1 with the published installer" || { bad "1.2.0-r1 upgrade (rc=$RC)"; show 30; }
+
+	note "settings made with 1.2.0: a URL Test group, a rule target, the selected server"
+	uci set easy_vless.evgrp=nodes; uci set easy_vless.evgrp.remarks='EVTEST group'; uci set easy_vless.evgrp.protocol=_urltest
+	uci set easy_vless.evgrp.type=sing-box; uci add_list easy_vless.evgrp.urltest_node="$n"
+	uci set easy_vless.evrule=shunt_rules; uci set easy_vless.evrule.remarks=EVRULE; uci set easy_vless.evrule.domain_list='domain:example.org'
+	uci -q get easy_vless.main_router >/dev/null || { uci set easy_vless.main_router=nodes; uci set easy_vless.main_router.protocol=_shunt; uci set easy_vless.main_router.type=sing-box; }
+	uci set easy_vless.main_router.default_node=evgrp; uci set easy_vless.main_router.evrule=_direct
+	uci set easy_vless.global.node=main_router
+	uci commit easy_vless
+	echo "192.0.2.77/32" >>/usr/share/easy_vless/direct_ip
+	cfg_without_new >/tmp/cfg-before
+	direct_before="$(md5sum </usr/share/easy_vless/direct_ip)"
+
+	note "upgrade 1.2.0-r1 -> $V"
+	expect_ok "upgrade 1.2.0-r1 -> $V" "installed now: 1.2.0-r1" --local "$DIST" --no-start
 	grep -qE "free space on /: .*margin" "$LOG" && ok "upgrade checks the free space" || bad "no free space check on upgrade"
 	for p in easy-vless easy-vless-sing-box luci-app-easy-vless; do
 		check "$p upgraded to $V" "[ \"\$(installed $p)\" = \"$V\" ]"
 	done
+	cfg_without_new >/tmp/cfg-new
+	if cmp -s /tmp/cfg-before /tmp/cfg-new; then ok "configuration (nodes, groups, rules, targets, subscription, HAPP, HWID flag) unchanged by the upgrade"
+	else bad "configuration changed by the upgrade"; diff /tmp/cfg-before /tmp/cfg-new | head -20; fi
+	check "direct IP list unchanged" "[ \"\$(md5sum </usr/share/easy_vless/direct_ip)\" = \"$direct_before\" ]"
+	check "new settings: Google test address, Automatic Failover off" '[ "$(uci -q get easy_vless.global_test.url_mode)" = google ] && [ "$(uci -q get easy_vless.failover.enabled)" = 0 ]'
+	check "failover service installed and enabled at boot, not running" '/etc/init.d/easy_vless_failover enabled && ! pgrep -f "easy_vless/failover.lua" >/dev/null'
 	uci export easy_vless >/tmp/cfg-after
-	if cmp -s /tmp/cfg-before /tmp/cfg-after; then ok "configuration (nodes, subscription, HAPP, HWID flag) unchanged by the upgrades"
-	else bad "configuration changed by the upgrade"; diff /tmp/cfg-before /tmp/cfg-after | head -20; fi
 	check "HWID unchanged" "[ \"\$(cat /etc/easy_vless/hwid)\" = \"$hwid_before\" ]"
 	check "prepared resources match tests/resources.sha256" \
 		"grep '  root/' '$W/tests/resources.sha256' | sed 's#  root/#  /#' | sha256sum -c - >/dev/null"
