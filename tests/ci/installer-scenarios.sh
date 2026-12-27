@@ -420,7 +420,7 @@ sc_tlsboot() {
 		grep -q "installing the HTTPS prerequisites from $pc .*ca-bundle" "$LOG" && ok "$d: ca-bundle taken from $pc" || bad "$d: ca-bundle not from $pc"
 		if grep -qE "Downloading https://.*/(ca-bundle|libustream-)" "$LOG"; then bad "$d: opkg tried to download a TLS package"; show 30; else ok "$d: no download attempt for the TLS packages"; fi
 		check "$d: TLS backend and CA bundle installed" '[ -n "$(installed "$tlspkg")" ] && [ -n "$(installed ca-bundle)" ]'
-		check "$d: real wget HTTPS works again" 'wget -q -O /dev/null https://github.com/'
+		check "$d: real wget HTTPS works again" 'wget -q -O /dev/null "$base/Packages.sig"'
 		check "$d: feed lists restored" '[ -s /var/opkg-lists/openwrt_base ]'
 		check "$d: Easy VLESS $V installed" "[ \"\$(installed easy-vless)\" = \"$V\" ]"
 	}
@@ -447,11 +447,31 @@ sc_tlsboot() {
 cfg_without_new() {
 	uci export easy_vless | awk '/^config /{ skip = ($2 == "global_test" || $2 == "failover") } !skip && NF'
 }
+# release_files TAG DIR: the published files of a release. curl, because the
+# wget of OpenWrt 24.10 cannot read the long response headers of github.com
+# (which is also why the published installers run with --local).
+release_files() {
+	local url="https://github.com/quargelk/easy-vless/releases/download/$1" f
+	mkdir -p "$2" && curl -fsSL -o "$2/SHA256SUMS" "$url/SHA256SUMS" \
+		&& curl -fsSL -o "$2/install.sh" "$url/install.sh" || return 1
+	for f in $(awk '$2 ~ /\.ipk$/ { print $2 }' "$2/SHA256SUMS"); do
+		curl -fsSL -o "$2/$f" "$url/$f" || return 1
+	done
+}
 sc_upgrade() {
+	note "this installer downloads from github.com on a router without curl"
+	check "curl not installed yet" '! command -v curl >/dev/null'
+	# the 1.2.0 release has no files of this version: the download must work
+	# (SHA256SUMS), then stop at the first missing package
+	expect_fail "download from github.com goes on with curl" "installing curl from the official feed" \
+		--base-url https://github.com/quargelk/easy-vless/releases/download/v1.2.0 --no-start --replace-dnsmasq --yes
+	grep -q "HTTP 404" "$LOG" && ok "github.com answered: missing file reported as HTTP 404" || { bad "no HTTP 404 from github.com"; show 30; }
+	check "nothing of Easy VLESS installed" '[ -z "$(installed easy-vless)" ]'
+
 	note "install the published 0.5.1-r1 from GitHub"
-	wget -q -O /tmp/install-051.sh https://github.com/quargelk/easy-vless/releases/download/v0.5.1/install.sh
-	check "v0.5.1 installer downloaded from GitHub over HTTPS" '[ -s /tmp/install-051.sh ] && grep -q "EV_VERSION=\"0.5.1-r1\"" /tmp/install-051.sh'
-	sh /tmp/install-051.sh --replace-dnsmasq --yes --no-start >"$LOG" 2>&1; RC=$?
+	release_files v0.5.1 /tmp/rel-051
+	check "v0.5.1 release downloaded from GitHub over HTTPS" 'grep -q "EV_VERSION=\"0.5.1-r1\"" /tmp/rel-051/install.sh'
+	sh /tmp/rel-051/install.sh --local /tmp/rel-051 --replace-dnsmasq --yes --no-start >"$LOG" 2>&1; RC=$?
 	[ "$RC" = 0 ] && ok "0.5.1-r1 installed from the GitHub release" || { bad "0.5.1-r1 installation (rc=$RC)"; show 30; }
 	check "easy-vless 0.5.1-r1 installed" '[ "$(installed easy-vless)" = "0.5.1-r1" ]'
 
@@ -471,18 +491,18 @@ sc_upgrade() {
 	hwid_before="$(cat /etc/easy_vless/hwid)"
 
 	note "upgrade to the published 0.5.1-r2 with its own installer"
-	wget -q -O /tmp/install-051r2.sh https://github.com/quargelk/easy-vless/releases/download/v0.5.1-r2/install.sh
-	check "v0.5.1-r2 installer downloaded from GitHub over HTTPS" '[ -s /tmp/install-051r2.sh ] && grep -q "EV_VERSION=\"0.5.1-r2\"" /tmp/install-051r2.sh'
-	sh /tmp/install-051r2.sh --no-start >"$LOG" 2>&1; RC=$?
+	release_files v0.5.1-r2 /tmp/rel-051r2
+	check "v0.5.1-r2 release downloaded from GitHub over HTTPS" 'grep -q "EV_VERSION=\"0.5.1-r2\"" /tmp/rel-051r2/install.sh'
+	sh /tmp/rel-051r2/install.sh --local /tmp/rel-051r2 --no-start >"$LOG" 2>&1; RC=$?
 	[ "$RC" = 0 ] && grep -q "installed now: 0.5.1-r1" "$LOG" && ok "0.5.1-r1 -> 0.5.1-r2 with the published installer" || { bad "0.5.1-r2 upgrade (rc=$RC)"; show 30; }
 	check "easy-vless 0.5.1-r2 installed" '[ "$(installed easy-vless)" = "0.5.1-r2" ]'
 	uci export easy_vless >/tmp/cfg-r2
 	cmp -s /tmp/cfg-before /tmp/cfg-r2 && ok "configuration unchanged by 0.5.1-r1 -> 0.5.1-r2" || { bad "configuration changed by 0.5.1-r2"; diff /tmp/cfg-before /tmp/cfg-r2 | head -20; }
 
 	note "upgrade to the published 1.2.0-r1 with its own installer"
-	wget -q -O /tmp/install-120.sh https://github.com/quargelk/easy-vless/releases/download/v1.2.0/install.sh
-	check "v1.2.0 installer downloaded from GitHub over HTTPS" '[ -s /tmp/install-120.sh ] && grep -q "EV_VERSION=\"1.2.0-r1\"" /tmp/install-120.sh'
-	sh /tmp/install-120.sh --no-start >"$LOG" 2>&1; RC=$?
+	release_files v1.2.0 /tmp/rel-120
+	check "v1.2.0 release downloaded from GitHub over HTTPS" 'grep -q "EV_VERSION=\"1.2.0-r1\"" /tmp/rel-120/install.sh'
+	sh /tmp/rel-120/install.sh --local /tmp/rel-120 --no-start >"$LOG" 2>&1; RC=$?
 	[ "$RC" = 0 ] && grep -q "installed now: 0.5.1-r2" "$LOG" && ok "0.5.1-r2 -> 1.2.0-r1 with the published installer" || { bad "1.2.0-r1 upgrade (rc=$RC)"; show 30; }
 
 	note "settings made with 1.2.0: a URL Test group, a rule target, the selected server"

@@ -5,7 +5,10 @@
 # https://github.com/quargelk/easy-vless
 #
 # A plain, readable shell script: download it, read it, then run it as root.
-#   wget -O /tmp/install.sh https://github.com/quargelk/easy-vless/releases/download/v1.3.0/install.sh
+# wget of OpenWrt 24.x (uclient-fetch) cannot read the long response headers
+# of github.com and reports "Connection timed out": curl is used instead.
+#   opkg update && opkg install curl    # OpenWrt 24.x (25.x: apk add curl)
+#   curl -fL -o /tmp/install.sh https://github.com/quargelk/easy-vless/releases/download/v1.3.0/install.sh
 #   sh /tmp/install.sh --check          # only check the router, install nothing
 #   sh /tmp/install.sh                  # install
 #
@@ -394,23 +397,27 @@ explain_download_error() {
 	local url="$1" text="$2" host
 	host="$(url_host "$url")"
 	case "$text" in
-		*"certificate is self-signed or not signed by a trusted CA"*)
+		*"certificate is self-signed or not signed by a trusted CA"*|*"not correctly signed by the trusted CA"*|*"unable to get local issuer"*|*"self-signed certificate"*|*"self signed certificate"*)
 			echo "the TLS certificate of ${host} is not trusted: the CA certificates are missing or outdated. Install the package ca-bundle (see the README section \"HTTPS на новом роутере\" (HTTPS on a new router) for a copy made on a PC); never disable certificate checks" ;;
-		*"unknown error"*|*"not yet valid"*|*"has expired"*)
+		*"unknown error"*|*"not yet valid"*|*"has expired"*|*"validity has not started"*)
 			echo "the TLS certificate of ${host} could not be verified - most likely the system time is wrong (now: $(date -u '+%Y-%m-%d %H:%M UTC')). Set the time, e.g. 'ntpd -n -q -p 0.openwrt.pool.ntp.org', and run the installer again" ;;
 		*"SSL support not available"*)
 			echo "wget (uclient-fetch) has no TLS backend: libustream-mbedtls (and ca-bundle) must be installed" ;;
+		*"Could not resolve host"*)
+			echo "the name ${host} cannot be resolved (DNS). Check the internet connection and the DNS server of the router ('nslookup ${host}')" ;;
 		*"Operation not permitted"*|*"Failed to send request"*)
 			if ! is_ip_literal "$host" && command -v nslookup >/dev/null 2>&1 && ! nslookup "$host" >/dev/null 2>&1; then
 				echo "the name ${host} cannot be resolved (DNS). Check the internet connection and the DNS server of the router ('nslookup ${host}')"
 			else
 				echo "the connection to ${host} was refused by the router itself (\"Operation not permitted\"): a DNS failure or a firewall rule blocking the router's own traffic, e.g. a leftover proxy (PassWall/PassWall2, another Easy VLESS). Check 'nslookup ${host}' and 'nft list ruleset'"
 			fi ;;
-		*"HTTP error 404"*)
+		*"HTTP error 404"*|*"returned error: 404"*)
 			echo "the file does not exist at this URL (HTTP 404): wrong release version, release not published yet, or missing asset" ;;
 		*"HTTP error"*)
 			echo "the server answered with an error ($(echo "$text" | grep -o 'HTTP error [0-9]*' | head -n1))" ;;
-		*"timed out"*|*"Connection failed"*|*"reset"*|*"Connection error"*)
+		*"returned error:"*)
+			echo "the server answered with an error ($(echo "$text" | grep -o 'returned error: [0-9]*' | head -n1))" ;;
+		*"timed out"*|*"Connection failed"*|*"reset"*|*"Connection error"*|*"Failed to connect"*)
 			echo "no connection to ${host}: check the internet connection of the router" ;;
 		*"Signature check failed"*|*"usign"*)
 			echo "the signature of the package lists could not be verified: the opkg keys (/etc/opkg/keys, package openwrt-keyring) or usign are missing" ;;
@@ -432,6 +439,18 @@ download_failed() {
 	die "$(explain_download_error "$2" "$3")"
 }
 
+is_github() { case "$1" in https://github.com/*) return 0 ;; esac; return 1; }
+
+# install_curl: curl from the official feed. It is a dependency of Easy VLESS
+# anyway; it is only installed this early when wget cannot download the release
+# files. Nothing is installed with --check.
+install_curl() {
+	[ "$OPT_CHECK" = "0" ] || die "wget of this OpenWrt release cannot download from github.com (its response headers are longer than uclient-fetch reads). Install curl first ('opkg update && opkg install curl', apk: 'apk add curl') and run the check again, or use --local DIR"
+	say "wget cannot download from github.com - installing curl from the official feed ..."
+	if [ "$PM" = "apk" ]; then apk add curl >&2; else opkg install curl >&2; fi
+	command -v curl >/dev/null 2>&1
+}
+
 # fetch URL FILE DESCRIPTION: HTTPS download with certificate verification,
 # up to 3 attempts for network errors; FILE only appears when complete and
 # not empty. Dies with a diagnosis otherwise.
@@ -442,7 +461,13 @@ fetch() {
 	while :; do
 		n=$((n + 1))
 		rm -f "$out.part"
-		wget -O "$out.part" "$url" >"$err" 2>&1
+		# github.com with curl when it is there, everything else with wget
+		if is_github "$url" && command -v curl >/dev/null 2>&1; then
+			curl -sS -f -L --proto '=https' --proto-redir '=https' --connect-timeout 20 \
+				--max-time 600 -o "$out.part" "$url" >"$err" 2>&1
+		else
+			wget -O "$out.part" "$url" >"$err" 2>&1
+		fi
 		rc=$?
 		if [ "$rc" = "0" ] && [ -s "$out.part" ]; then
 			mv -f "$out.part" "$out" || die "cannot write $out"
@@ -451,8 +476,15 @@ fetch() {
 		rm -f "$out.part"
 		[ "$rc" = "0" ] && echo "empty response" >>"$err"
 		text="$(https_error_text "$err")"
+		# uclient-fetch of OpenWrt 24.x reports github.com's headers (longer
+		# than its 4096 byte line limit) as a timeout: go on with curl
+		if is_github "$url" && ! command -v curl >/dev/null 2>&1; then
+			case "$text" in
+				*"timed out"*|*"Connection error"*) install_curl && { n=0; continue; } ;;
+			esac
+		fi
 		case "$text" in
-			*"timed out"*|*"Connection failed"*|*"reset"*|*"Failed to send request"*|*"empty response"*)
+			*"timed out"*|*"Connection failed"*|*"reset"*|*"Failed to send request"*|*"empty response"*|*"Failed to connect"*|*"Empty reply"*|*"Recv failure"*)
 				if [ "$n" -lt 3 ]; then sleep 3; continue; fi ;;
 		esac
 		break
