@@ -68,6 +68,8 @@ if ! uci -q get easy_vless.failover >/dev/null; then
 	uci -q set easy_vless.failover.failures='2'
 	uci -q set easy_vless.failover.cooldown='60'
 fi
+uci -q get easy_vless.failover.mode >/dev/null || uci -q set easy_vless.failover.mode='failover'
+uci -q get easy_vless.failover.source >/dev/null || uci -q set easy_vless.failover.source='favorites'
 # 1.4.0: the "Automatic" routing target. Settings of 1.3.0 are kept; the new
 # options have their defaults until the user changes them.
 if ! uci -q get easy_vless.automatic >/dev/null; then
