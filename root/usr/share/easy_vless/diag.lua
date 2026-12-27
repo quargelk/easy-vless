@@ -164,9 +164,20 @@ end
 
 -- ---------------------------------------------------------------- names for the user
 
+-- The server of Main Router -> Default (or the main server): the one
+-- Automatic Failover has selected.
+local function default_server()
+	local node = api.uci_get_c("@global[0]", "node")
+	if node and api.uci_get_c(node, "protocol") == "_shunt" then
+		node = api.uci_get_c(node, "default_node")
+	end
+	return node
+end
+
 local function name_target(t)
 	if type(t) ~= "table" then return t end
 	if t.kind == "server" then
+		if t.failover then t.id = default_server() or t.id end
 		t.name = node_name(t.id)
 	elseif t.kind == "group" then
 		t.name = node_name(t.id)

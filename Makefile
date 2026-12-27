@@ -238,6 +238,7 @@ define Package/easy-vless/install
 	$(INSTALL_BIN) ./root/usr/share/easy_vless/helper_dnsmasq.lua $(1)/usr/share/easy_vless/helper_dnsmasq.lua
 	$(INSTALL_BIN) ./root/usr/share/easy_vless/subscribe.lua $(1)/usr/share/easy_vless/subscribe.lua
 	$(INSTALL_BIN) ./root/usr/share/easy_vless/test.sh $(1)/usr/share/easy_vless/test.sh
+	$(INSTALL_BIN) ./root/usr/share/easy_vless/failover.lua $(1)/usr/share/easy_vless/failover.lua
 	$(INSTALL_BIN) ./root/usr/share/easy_vless/diag.lua $(1)/usr/share/easy_vless/diag.lua
 	$(INSTALL_BIN) ./root/usr/share/easy_vless/backup.lua $(1)/usr/share/easy_vless/backup.lua
 	$(INSTALL_BIN) ./root/usr/share/easy_vless/update.sh $(1)/usr/share/easy_vless/update.sh
@@ -258,9 +259,11 @@ define Package/easy-vless/install
 	$(INSTALL_BIN) ./root/usr/lib/lua/luci/easy_vless/explain.lua $(1)/usr/lib/lua/luci/easy_vless/explain.lua
 	$(INSTALL_BIN) ./root/usr/lib/lua/luci/easy_vless/diagnose.lua $(1)/usr/lib/lua/luci/easy_vless/diagnose.lua
 	$(INSTALL_BIN) ./root/usr/lib/lua/luci/easy_vless/transfer.lua $(1)/usr/lib/lua/luci/easy_vless/transfer.lua
+	$(INSTALL_BIN) ./root/usr/lib/lua/luci/easy_vless/failover_logic.lua $(1)/usr/lib/lua/luci/easy_vless/failover_logic.lua
 
 	$(INSTALL_DIR) $(1)/etc/init.d
 	$(INSTALL_BIN) ./root/etc/init.d/easy_vless $(1)/etc/init.d/easy_vless
+	$(INSTALL_BIN) ./root/etc/init.d/easy_vless_failover $(1)/etc/init.d/easy_vless_failover
 
 	$(INSTALL_DIR) $(1)/etc/hotplug.d/iface
 	$(INSTALL_BIN) ./root/etc/hotplug.d/iface/98-easy-vless $(1)/etc/hotplug.d/iface/98-easy-vless
@@ -309,6 +312,7 @@ define Package/easy-vless/postinst
 	# apk upgrade: the user's direct_ip saved by preinst (see there)
 	[ -f /etc/easy_vless/direct_ip.upgrade ] && mv -f /etc/easy_vless/direct_ip.upgrade /usr/share/easy_vless/direct_ip
 	/etc/init.d/easy_vless enable
+	/etc/init.d/easy_vless_failover enable
 	rm -f /tmp/luci-indexcache /tmp/luci-indexcache.*
 	exit 0
 }
@@ -320,6 +324,7 @@ define Package/easy-vless/prerm
 # Unconditional stop before removal so `opkg remove` on a running service
 # never leaves a process / nftables table / ip rule / route behind.
 [ -n "$${IPKG_INSTROOT}" ] || {
+	[ -x /etc/init.d/easy_vless_failover ] && /etc/init.d/easy_vless_failover stop >/dev/null 2>&1
 	[ -x /etc/init.d/easy_vless ] && /etc/init.d/easy_vless stop >/dev/null 2>&1
 	exit 0
 }

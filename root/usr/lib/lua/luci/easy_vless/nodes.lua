@@ -160,25 +160,67 @@ local function differs(old, new)
 	return false
 end
 
+-- Same server entry with new connection parameters (a rotated UUID or SNI):
+-- the same name, protocol, address and port.
+local function entry_key(node)
+	local name = str(node.remarks)
+	if name == "" then return nil end
+	return table.concat({ name, str(node.protocol), str(node.address):lower(), str(node.port) }, "\n")
+end
+
+local function by_entry(list, taken)
+	local t = {}
+	for i, node in ipairs(list) do
+		local k = entry_key(node)
+		if k then
+			-- false: the name is not unique, such entries are never matched
+			if t[k] == nil then t[k] = (taken[i] == nil) and i or false else t[k] = false end
+		end
+	end
+	return t
+end
+
 -- A subscription update: which downloaded node is which existing one.
 --   existing  the nodes of this subscription now (UCI sections)
 --   incoming  the downloaded nodes (already without the excluded ones)
 -- Returns ids (ids[i] = section id to keep for incoming[i], nil = new node)
 -- and counts { new, updated, unchanged, removed }. Nodes are matched by
--- identity only: reordering the subscription or inserting nodes changes
--- nothing, a renamed node stays the same node.
+-- identity (of two nodes with the same identity, the one with the same name
+-- first): reordering the subscription or inserting nodes changes nothing, a
+-- renamed node stays the same node. A node whose identity changed is still
+-- recognized when its name, address and port are the same and unique on both
+-- sides. Never by position or name alone.
 function M.merge(existing, incoming)
-	local by_key = {}
-	for _, s in ipairs(existing or {}) do
-		local k = M.key(s)
-		by_key[k] = by_key[k] or {}
-		table.insert(by_key[k], s)
-	end
+	existing = existing or {}
 	local ids, stats = {}, { new = 0, updated = 0, unchanged = 0, removed = 0 }
+	local old_key, taken_old = {}, {}
+	for j, s in ipairs(existing) do old_key[j] = M.key(s) end
+	local match = {}
+	local function pass(same_name)
+		for i, node in ipairs(incoming) do
+			if not match[i] then
+				local k = M.key(node)
+				for j, s in ipairs(existing) do
+					if not taken_old[j] and old_key[j] == k and (not same_name or str(s.remarks) == str(node.remarks)) then
+						match[i], taken_old[j] = j, i
+						break
+					end
+				end
+			end
+		end
+	end
+	pass(true)
+	pass(false)
+
+	local old_entries, new_entries = by_entry(existing, taken_old), by_entry(incoming, match)
+	for k, i in pairs(new_entries) do
+		local j = old_entries[k]
+		if i and j then match[i], taken_old[j] = j, i end
+	end
+
 	local used = 0
 	for i, node in ipairs(incoming) do
-		local same = by_key[M.key(node)]
-		local old = same and table.remove(same, 1)
+		local old = match[i] and existing[match[i]]
 		if old then
 			ids[i] = old[".name"]
 			used = used + 1
@@ -191,8 +233,50 @@ function M.merge(existing, incoming)
 			stats.new = stats.new + 1
 		end
 	end
-	stats.removed = #(existing or {}) - used
+	stats.removed = #existing - used
 	return ids, stats
+end
+
+-- ---------------------------------------------------------------- favorites
+
+-- A subscription update re-creates its servers, so the favorite mark
+-- (nodes.favorite = "1") is carried over here. A favorite that is missing in
+-- the answer is remembered (subscribe_list.favorite_node, same format as
+-- excluded_node) and marked again when the server comes back.
+--   existing, incoming, ids   as in M.merge
+--   memory                    subscribe_list.favorite_node
+-- Returns flags (flags[i] = incoming[i] is a favorite) and the new memory.
+-- A server is only marked through its own section id or its own identity, so
+-- a new server is never a favorite by itself.
+function M.carry_favorites(existing, incoming, ids, memory)
+	local favorite, kept = {}, {}
+	for _, s in ipairs(existing or {}) do
+		if s.favorite == "1" then favorite[s[".name"]] = true end
+	end
+	local remembered = M.excluded_map(memory)
+	local flags, returned = {}, {}
+	for i, node in ipairs(incoming) do
+		local key = M.key(node)
+		if ids[i] then
+			kept[ids[i]] = true
+			if favorite[ids[i]] then flags[i] = true end
+			returned[key] = true
+		elseif remembered[key] ~= nil and not returned[key] then
+			flags[i] = true
+			returned[key] = true
+		end
+	end
+	local out = {}
+	local map, order = M.excluded_map(memory)
+	for _, key in ipairs(order) do
+		if not returned[key] then out[#out + 1] = excluded_entry(key, map[key]) end
+	end
+	for _, s in ipairs(existing or {}) do
+		if favorite[s[".name"]] and not kept[s[".name"]] then
+			out = M.exclude(out, s)
+		end
+	end
+	return flags, out
 end
 
 -- ---------------------------------------------------------------- references
@@ -315,8 +399,13 @@ function M.plan_delete_all(sections)
 		counts = { manual = 0, subscription = 0, groups = 0, references = 0 } }
 	local gone = {}
 	local subs_touched = {}
+	local favorites = {} -- subscription section -> new favorite_node list
 	for _, s in ipairs(sections) do
 		if M.is_server(s) then
+			local sub = s.favorite == "1" and M.subscription_of(sections, s)
+			if sub then
+				favorites[sub] = M.exclude(favorites[sub] or sub.favorite_node, s)
+			end
 			gone[s[".name"]] = true
 			plan.remove[#plan.remove + 1] = s[".name"]
 			if M.is_subscribed(s) then
@@ -376,8 +465,13 @@ function M.plan_delete_all(sections)
 					end
 				end
 			end
-		elseif s[".type"] == "subscribe_list" and subs_touched[(s.remark or ""):lower()] and s.md5 then
-			plan.del[#plan.del + 1] = { s[".name"], "md5" }
+		elseif s[".type"] == "subscribe_list" then
+			if subs_touched[(s.remark or ""):lower()] and s.md5 then
+				plan.del[#plan.del + 1] = { s[".name"], "md5" }
+			end
+			if favorites[s] then
+				plan.set[#plan.set + 1] = { s[".name"], "favorite_node", favorites[s] }
+			end
 		end
 	end
 	return plan
